@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import sys
 from stat import filemode
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -221,4 +221,4 @@ def test_mode_of_wrong_type_raises(mode: str | bool, tmp_path: Path) -> None:
 @pytest.mark.parametrize("option", ["context_error_policy", "close_error_policy"])
 def test_policy_of_unhashable_type_raises_value_error(option: str, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=f"{option} must be"):
-        FileLock(tmp_path / "a.lock", **{option: ["chain"]})
+        FileLock(tmp_path / "a.lock", **{option: cast("str", ["chain"])})
