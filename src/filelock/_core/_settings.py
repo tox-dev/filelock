@@ -38,6 +38,9 @@ else:  # pragma: <3.12 cover
 #: Let the filesystem apply umask and inherited ACLs at creation.
 UNSET_FILE_MODE: Final[int] = -1
 
+_CONTEXT_ERROR_POLICIES: Final[tuple[str, ...]] = ("chain", "group")
+_CLOSE_ERROR_POLICIES: Final[tuple[str, ...]] = ("default", "raise", "suppress")
+
 #: How to propagate a context body error together with a release error.
 ContextErrorPolicy = Literal["chain", "group"]
 #: How to handle a descriptor close error after relinquishing ownership.
@@ -175,14 +178,14 @@ def check_mode(mode: int, cls_name: str) -> None:
 
 
 def resolve_context_error_policy(policy: str) -> ContextErrorPolicy:
-    if policy not in frozenset({"chain", "group"}):
+    if policy not in _CONTEXT_ERROR_POLICIES:
         msg = f"context_error_policy must be 'chain' or 'group', got {policy!r}"
         raise ValueError(msg)
     return cast("ContextErrorPolicy", policy)
 
 
 def resolve_close_error_policy(policy: str) -> CloseErrorPolicy:
-    if policy not in frozenset({"default", "raise", "suppress"}):
+    if policy not in _CLOSE_ERROR_POLICIES:
         msg = f"close_error_policy must be 'default', 'raise', or 'suppress', got {policy!r}"
         raise ValueError(msg)
     return cast("CloseErrorPolicy", policy)

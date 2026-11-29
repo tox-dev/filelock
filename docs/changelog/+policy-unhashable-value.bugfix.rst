@@ -1,0 +1,1 @@
+Passing a non-string ``context_error_policy`` or ``close_error_policy`` now raises the documented ``ValueError`` that names the invalid option instead of leaking a ``TypeError`` from hashing the value.

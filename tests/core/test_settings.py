@@ -216,3 +216,9 @@ def test_mode_outside_permission_bits_raises(lock_type: type[BaseFileLock], mode
 def test_mode_of_wrong_type_raises(mode: str | bool, tmp_path: Path) -> None:
     with pytest.raises(TypeError, match="mode must be an int"):
         FileLock(tmp_path / "a.lock", mode=mode)  # ty: ignore[invalid-argument-type]  # the rejected type is the contract
+
+
+@pytest.mark.parametrize("option", ["context_error_policy", "close_error_policy"])
+def test_policy_of_unhashable_type_raises_value_error(option: str, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match=f"{option} must be"):
+        FileLock(tmp_path / "a.lock", **{option: ["chain"]})
