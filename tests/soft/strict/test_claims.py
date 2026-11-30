@@ -79,6 +79,7 @@ def test_strict_soft_accepts_maximum_pid(tmp_path: Path) -> None:
         pytest.param("1", "20686f737420", id="spaced-hostname"),
         pytest.param("1", "686f737400", id="null-hostname"),
         pytest.param("1", "1b686f7374", id="escape-hostname"),
+        pytest.param("1", "", id="empty-hostname"),
     ],
 )
 def test_strict_soft_rejects_noncanonical_owner_record(tmp_path: Path, pid: str, hostname_hex: str) -> None:
