@@ -1656,6 +1656,10 @@ write, seek, truncate, or set metadata through ``os`` on it, but must not close,
 descriptor. A recursive acquire does not call it again. If the callback raises, filelock releases the lock and
 re-raises.
 
+A callback must be synchronous, including when used with an async lock. Coroutine functions and objects with an
+``async def __call__`` method raise :class:`TypeError` at construction instead of silently skipping initialization.
+Wrapping either in :class:`functools.partial` does not make it synchronous.
+
 A common use is writing holder metadata into the lock file. filelock does not empty an existing lock file, so the hook
 truncates what an earlier holder wrote:
 

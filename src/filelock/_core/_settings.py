@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__lazy_modules__ = ["decimal", "inspect", "math", "numbers", "threading", "warnings", "weakref"]
+__lazy_modules__ = ["decimal", "functools", "inspect", "math", "numbers", "threading", "warnings", "weakref"]
 
 import inspect
 import math
@@ -13,6 +13,7 @@ import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import partial
 from numbers import Real
 from threading import TIMEOUT_MAX, RLock
 from typing import TYPE_CHECKING, Final, Literal, TypedDict, TypeVar, cast
@@ -205,6 +206,14 @@ def resolve_on_acquired(
     if not supported:
         msg = f"on_acquired is not supported by {cls_name}: only native locks expose the lock descriptor"
         raise ValueError(msg)
+    callback = on_acquired
+    while isinstance(callback, partial):
+        callback = callback.func
+    # Inspect the implementation, not whether the object is callable.
+    call_method = getattr(type(callback), "__call__", None)  # ruff:ignore[unreliable-callable-check]
+    if inspect.iscoroutinefunction(callback) or inspect.iscoroutinefunction(call_method):
+        msg = "on_acquired must be synchronous, not a coroutine callback"
+        raise TypeError(msg)
     return on_acquired
 
 

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import os
 from errno import EIO, ENOSYS
+from functools import partial
 from pathlib import Path
 from stat import S_IMODE
 from typing import TYPE_CHECKING, Final
@@ -9,6 +11,7 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 from filelock import (
+    AsyncFileLock,
     FileLock,
     SoftFileLock,
     Timeout,
@@ -18,7 +21,7 @@ from tests.capability_marks import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
     from pytest_mock import MockerFixture
 
@@ -33,6 +36,35 @@ def test_on_acquired_property_reflects_argument(tmp_path: Path) -> None:
 
 def _noop_on_acquired(_fd: int) -> None:
     pass
+
+
+async def _coroutine_on_acquired(_fd: int) -> None:
+    await asyncio.sleep(0)  # pragma: no cover  # construction rejects the callback before it can run
+
+
+class _CoroutineOnAcquired:
+    async def __call__(self, fd: int) -> None:
+        await _coroutine_on_acquired(fd)  # pragma: no cover  # construction rejects the callback before it can run
+
+
+@pytest.mark.parametrize("lock_type", [FileLock, AsyncFileLock])
+@pytest.mark.parametrize(
+    "callback",
+    [
+        pytest.param(_coroutine_on_acquired, id="function"),
+        pytest.param(partial(_coroutine_on_acquired), id="partial"),
+        pytest.param(_CoroutineOnAcquired(), id="callable-object"),
+        pytest.param(partial(_CoroutineOnAcquired()), id="partial-callable-object"),
+        pytest.param(_CoroutineOnAcquired().__call__, id="bound-method"),
+    ],
+)
+def test_on_acquired_rejects_coroutine_callback(
+    lock_type: type[FileLock | AsyncFileLock], callback: Callable[[int], Awaitable[None]], tmp_path: Path
+) -> None:
+    path = tmp_path / "async-hook.lock"
+    with pytest.raises(TypeError, match="on_acquired must be synchronous"):
+        lock_type(path, on_acquired=callback)  # ty: ignore[invalid-argument-type]  # invalid callback is the regression
+    assert not path.exists()
 
 
 def test_on_acquired_noop_hook_allows_acquire(tmp_path: Path) -> None:
