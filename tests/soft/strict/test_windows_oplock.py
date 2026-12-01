@@ -56,12 +56,20 @@ def test_strict_soft_claim_publication_oplock_keeps_deadline(  # pragma: win32 c
 
     def hold_claim_rename(fd: int, public_path: str) -> None:
         nonlocal rename_started
-        if not holders and Path(public_path).name.startswith(phase):
+        # Every retry publishes a fresh private record, which must block too, or it can win before the deadline.
+        if not closed and Path(public_path).name.startswith(phase):
             private = next(Path(public_path).parent.glob(f".{Path(public_path).name}{_PRIVATE_RECORD_MARKER}*.tmp"))
+            rename_started = rename_started or time.perf_counter()
             holders.append(hold_oplock(private, read_handle=True))
-            rename_started = time.perf_counter()
         rename(fd, public_path)
 
+    def close_holders() -> None:
+        nonlocal closed
+        closed = True
+        for close_holder in holders:
+            close_holder()
+
+    closed = False
     mocker.patch("filelock._soft._strict._windows.rename_open_file", side_effect=hold_claim_rename, autospec=True)
     lock = StrictSoftFileLock(tmp_path / "resource.lock", timeout=timeout)
     try:
@@ -69,15 +77,15 @@ def test_strict_soft_claim_publication_oplock_keeps_deadline(  # pragma: win32 c
         assert (finished, type(error)) == (True, Timeout)
         # Exclude worker startup and reader setup from the rename deadline.
         assert time.perf_counter() - rename_started < timeout + 0.4
-
-        def acquire_again() -> None:
-            with lock.acquire(timeout=0):
-                assert lock.is_locked
-
-        finished, error = call_within(acquire_again, 2)
     finally:
-        for close_holder in holders:
-            close_holder()
+        close_holders()
+
+    def acquire_again() -> None:
+        # A withdrawal deferred past the deadline finishes only once the reader leaves.
+        with lock.acquire(timeout=1):
+            assert lock.is_locked
+
+    finished, error = call_within(acquire_again, 2)
     assert (finished, error, lock.claims) == (True, None, ())
 
 
