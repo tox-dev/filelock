@@ -4,7 +4,7 @@ import os
 import signal
 import sys
 import time
-from errno import EACCES, EWOULDBLOCK
+from errno import EACCES, ELOOP, EWOULDBLOCK
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Final
 
@@ -109,7 +109,7 @@ def test_symlink_swapped_in_after_denied_create_is_refused_whatever_its_target(
         return real_open(path, flags, mode, dir_fd=dir_fd)
 
     mocker.patch("os.open", side_effect=swap_in_symlink_on_create, autospec=True)
-    with pytest.raises(OSError, match="Too many levels of symbolic links"):
+    with pytest.raises(OSError, match=rf"^\[Errno {ELOOP}\] "):
         FileLock(lock_path, is_singleton=False).acquire(timeout=0)
 
 
