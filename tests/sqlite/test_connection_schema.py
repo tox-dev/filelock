@@ -127,7 +127,9 @@ def test_read_write_lock_refuses_large_application_schema(
     )
     column_spec = f"{','.join(columns)}{constraints}".ljust(row_length)
     with closing(sqlite3.connect(database)) as connection:
-        connection.executescript(";\n".join(f"CREATE TABLE t{number}({column_spec})" for number in range(rows)))
+        # One transaction commits the whole schema with a single sync, which slow Windows disks need.
+        statements = ";\n".join(f"CREATE TABLE t{number}({column_spec})" for number in range(rows))
+        connection.executescript(f"BEGIN;\n{statements};\nCOMMIT;")
 
     with pytest.raises(ValueError, match="schema"):
         ReadWriteLock(database, is_singleton=False).acquire_read(timeout=1)
