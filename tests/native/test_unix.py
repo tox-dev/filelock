@@ -4,7 +4,7 @@ import os
 import signal
 import sys
 import time
-from errno import EWOULDBLOCK
+from errno import EACCES, ELOOP, EWOULDBLOCK
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Final
 
@@ -91,6 +91,26 @@ def test_permission_error_propagates_when_file_missing(tmp_path: Path, mocker: M
     mocker.patch("os.open", side_effect=open_always_permission_error, autospec=True)
     with pytest.raises(PermissionError, match="Permission denied"):
         lock.acquire(timeout=0)
+
+
+@NEEDS_FCNTL  # pragma: needs fcntl
+@pytest.mark.parametrize("target_name", ["existing", "missing"])
+def test_symlink_swapped_in_after_denied_create_is_refused_whatever_its_target(
+    tmp_path: Path, mocker: MockerFixture, target_name: str
+) -> None:
+    (tmp_path / "existing").touch()
+    lock_path, target = tmp_path / "test.lock", tmp_path / target_name
+    real_open = os.open
+
+    def swap_in_symlink_on_create(path: str, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
+        if flags & os.O_CREAT and str(lock_path) == path:
+            lock_path.symlink_to(target)
+            raise PermissionError(EACCES, "Permission denied", path)
+        return real_open(path, flags, mode, dir_fd=dir_fd)
+
+    mocker.patch("os.open", side_effect=swap_in_symlink_on_create, autospec=True)
+    with pytest.raises(OSError, match=rf"^\[Errno {ELOOP}\] "):
+        FileLock(lock_path, is_singleton=False).acquire(timeout=0)
 
 
 @NEEDS_FCNTL

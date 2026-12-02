@@ -191,8 +191,10 @@ else:  # pragma: win32 no cover
                     ):
                         return None
                     raise
+                # lexists: a symlink swapped in after the denied create would otherwise be judged by its target, and the
+                # outcome would tell whoever planted it whether that target exists for this account.
                 if not isinstance(exception, FileExistsError) and not (
-                    isinstance(exception, PermissionError) and Path(self._lock_path).exists()
+                    isinstance(exception, PermissionError) and os.path.lexists(self._lock_path)
                 ):
                     raise
             return self._open_existing_lock_file(existing, open_flags, open_mode)
