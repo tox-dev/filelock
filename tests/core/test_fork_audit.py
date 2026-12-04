@@ -23,18 +23,43 @@ from tests.core.fork_probes import FORK_WARNING, NEEDS_SETTRACE_SAFE_AUDIT_HOOKS
 
 @NEEDS_FORK  # pragma: needs fork
 @NEEDS_AUDIT_EVENTS
-def test_import_adds_audit_hook_only_where_settrace_survives_it() -> None:
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("FileLock", id="file-lock"),
+        pytest.param(
+            "ReadWriteLock",
+            marks=pytest.mark.skipif(
+                sys.implementation.name == "pypy", reason="PyPy installs its own sqlite audit hook at import"
+            ),
+            id="sqlite-lock",
+        ),
+    ],
+)
+def test_audit_hook_waits_for_first_lock_use(tmp_path: Path, name: str) -> None:
     script = """
 import sys
 
 added = []
 sys.addaudithook(lambda event, _args: added.append(event) if event == "sys.addaudithook" else None)
 import filelock
-print(len(added))
-"""
-    result = subprocess.run([sys.executable, "-c", script], check=False, capture_output=True, text=True, timeout=10)
 
-    assert (int(result.stdout) > 0) is CAPABILITIES["settrace-safe-audit-hooks"]
+getattr(filelock, sys.argv[2])
+imported = len(added)
+for _ in range(2):
+    with filelock.FileLock(sys.argv[1]):
+        pass
+print(imported, len(added))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "a.lock"), name],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.stdout.split() == ["0", str(int(CAPABILITIES["settrace-safe-audit-hooks"]))]
 
 
 @NEEDS_FORK  # pragma: needs fork

@@ -66,13 +66,14 @@ HAS_REGISTER_AT_FORK: Final[bool] = getattr(os, "register_at_fork", None) is not
 def register_fork_class(cls: type[ForkClassResettable]) -> None:
     if not HAS_REGISTER_AT_FORK:
         return  # pragma: lacks fork
-    with fork_transition(), _FORK_STATE.registry_lock:  # pragma: needs fork
+    # Registering changes no descriptor ownership, and classes and module singletons register at import.
+    with fork_transition(guard_fork=False), _FORK_STATE.registry_lock:  # pragma: needs fork
         _FORK_CLASSES[id(cls)] = cls
         _refresh_owner_pins()
 
 
 @contextmanager
-def fork_transition(descriptor_owner: ForkDescriptorOwner | None = None) -> Generator[None]:
+def fork_transition(descriptor_owner: ForkDescriptorOwner | None = None, *, guard_fork: bool = True) -> Generator[None]:
     # A daemon may hold the gate through shutdown. The exiting thread must still be able to release its locks.
     if not HAS_REGISTER_AT_FORK or interpreter_exiting():
         yield  # pragma: lacks fork
@@ -82,6 +83,8 @@ def fork_transition(descriptor_owner: ForkDescriptorOwner | None = None) -> Gene
     # The generator may be finalized outside the thread that entered the transition.
     thread_id: Final[int] = get_ident()  # pragma: needs fork
     with _FORK_STATE.gate:  # pragma: needs fork
+        if guard_fork:
+            _add_audit_hook()
         while (
             _FORK_STATE.admission_closed
             and thread_id not in _FORK_STATE.fork_owner_depths
@@ -117,10 +120,23 @@ def _refresh_owner_pins() -> None:  # pragma: needs fork
             _FORK_STATE.pinned_classes[thread_id][:] = [classes] * len(object_snapshots)
 
 
+def _add_audit_hook() -> None:  # pragma: needs fork
+    # An audit hook runs for every audited call in the process, id() included, so it waits for the first lock use;
+    # it only acts once a transition or fork begins. The caller holds the gate.
+    if _FORK_STATE.audit_hook_added:
+        return
+    _FORK_STATE.audit_hook_added = True
+    # Older CPython cannot start tracing another thread while a Python audit hook runs.
+    if (  # pragma: needs settrace-safe-audit-hooks
+        sys.implementation.name != "cpython" or sys.version_info >= (3, 12)
+    ):
+        sys.addaudithook(_audit_fork_safety)
+
+
 def register_fork_object(instance: ForkResettable) -> None:
     if not HAS_REGISTER_AT_FORK:
         return  # pragma: lacks fork
-    with fork_transition(), _FORK_STATE.registry_lock:  # pragma: needs fork
+    with fork_transition(guard_fork=False), _FORK_STATE.registry_lock:  # pragma: needs fork
         _FORK_OBJECTS[id(instance)] = instance
         _refresh_owner_pins()
 
@@ -165,6 +181,8 @@ class _ForkState:
     def __init__(self) -> None:
         self.undrained_forks: set[int] = set()
         self.process_identity = os.getpid(), _pid_namespace()
+        # A forked child inherits the parent's audit hooks, so this survives the reset.
+        self.audit_hook_added = False
         self.reset_synchronization()
 
     def reset_synchronization(self) -> None:
@@ -193,11 +211,6 @@ _FORK_DRAIN_TIMEOUT: Final[float] = 30.0
 def _register_fork_hooks() -> None:
     if (register := getattr(os, "register_at_fork", None)) is None:
         return  # pragma: lacks fork
-    # Older CPython cannot start tracing another thread while a Python audit hook runs.
-    if (  # pragma: needs fork  # pragma: needs settrace-safe-audit-hooks
-        sys.implementation.name != "cpython" or sys.version_info >= (3, 12)
-    ):
-        sys.addaudithook(_audit_fork_safety)
     register(  # pragma: needs fork
         before=_pin_fork_objects,
         after_in_parent=_resume_parent_after_fork,
@@ -224,6 +237,7 @@ def _pin_fork_objects() -> None:  # pragma: needs fork
     # A fork proceeds even when a signal interrupts this hook. Its after-hooks still need a snapshot.
     try:
         with _FORK_STATE.gate:
+            _add_audit_hook()
             _FORK_STATE.fork_owner_depths[thread_id] = _FORK_STATE.fork_owner_depths.get(thread_id, 0) + 1
             _FORK_STATE.admission_closed = True
             if not _FORK_STATE.gate.wait_for(
