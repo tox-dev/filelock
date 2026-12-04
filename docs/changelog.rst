@@ -6,6 +6,47 @@
 
 .. towncrier release notes start
 
+.. _release-4-3-3:
+
+********************
+ 4.3.3 (2026-12-04)
+********************
+
+.. _release-4-3-3-fixed:
+
+Fixed
+=====
+
+- An async lock acquired in a task that has since finished, such as with ``asyncio.run(lock.acquire())``, is released
+  again when the lock is garbage collected while held. Self-deadlock detection kept a strong reference to that task,
+  whose result references the lock, so the lock was never finalized and stayed held until the process exited
+  (:pr:`1150`) by :user:`vinilpolepalli`.
+- On POSIX, if an exhausted disk quota prevents :class:`~filelock.SoftFileLock` from removing a failed marker, cleanup
+  tries to leave a one-byte record, as it already does for a full filesystem. On filesystems with atomic exchange, a
+  later caller can reclaim it once space is available (:pr:`1147`) by :user:`darrenhuai` and :user:`gaborbernat`.
+- Singleton locks and :class:`~filelock.SoftFileLease` singletons accept the same bound method passed again as
+  ``on_acquired`` or ``on_compromise``, instead of treating each attribute access as a different callback. A built-in
+  bound method, such as ``records.append``, still has to be the same saved object (:pr:`1139`) by :user:`feiiiiii5`,
+  :user:`gaborbernat` and :user:`LemonCondor`.
+
+.. _release-4-3-3-security:
+
+Security
+========
+
+- On Unix, when creating the lock file is denied, :class:`~filelock.FileLock` no longer follows a symlink at the lock
+  path to decide whether the file exists. Another account that swaps one in can no longer learn from how ``acquire()``
+  fails whether the symlink's target exists for the locking account. Such a symlink now fails with ``ELOOP`` whatever it
+  points to (:pr:`1144`) by :user:`gaborbernat`.
+
+.. _release-4-3-3-performance:
+
+Performance
+===========
+
+- Importing filelock no longer slows every audited call in the process, such as ``id()``: the fork-safety audit hook is
+  installed on first lock use instead of at import (:pr:`1152`) by :user:`gaborbernat`.
+
 .. _release-4-3-2:
 
 ********************
