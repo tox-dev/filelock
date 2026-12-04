@@ -1,1 +1,3 @@
-Singleton locks now accept the same Python-defined bound ``on_acquired`` callback twice instead of treating each attribute access as a different argument. Built-in bound callbacks such as ``list.append`` still need the same saved callable object to be passed on each construction.
+Singleton locks and :class:`~filelock.SoftFileLease` singletons accept the same bound method passed again as
+``on_acquired`` or ``on_compromise``, instead of treating each attribute access as a different callback. A built-in
+bound method, such as ``records.append``, still has to be the same saved object.

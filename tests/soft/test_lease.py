@@ -320,6 +320,29 @@ def test_lease_singleton_resolves_an_omitted_heartbeat_before_comparing(
     assert lease_type(str(marker), is_singleton=True, lease_duration=6, heartbeat_interval=2) is lease
 
 
+@pytest.mark.parametrize("lease_type", _LEASE_TYPES)
+def test_lease_singleton_accepts_the_same_bound_method_callback_again(
+    marker: Path, lease_type: type[SoftFileLease]
+) -> None:
+    service = _Service()
+    lease = lease_type(str(marker), is_singleton=True, on_compromise=service.on_lost)
+    assert lease_type(str(marker), is_singleton=True, on_compromise=service.on_lost) is lease
+
+
+class _Service:
+    def on_lost(self, compromise: LeaseCompromise) -> None: ...
+
+
+@pytest.mark.parametrize("lease_type", _LEASE_TYPES)
+def test_lease_singleton_rejects_a_bound_method_of_another_object(
+    marker: Path, lease_type: type[SoftFileLease]
+) -> None:
+    # the cache only keeps it weakly
+    _held = lease_type(str(marker), is_singleton=True, on_compromise=_Service().on_lost)
+    with pytest.raises(ValueError, match=r"\n\ton_compromise \(existing lock has "):
+        lease_type(str(marker), is_singleton=True, on_compromise=_Service().on_lost)
+
+
 @pytest.mark.parametrize(
     "setting", [pytest.param(name, id=name) for name in ("lease_duration", "heartbeat_interval", "on_compromise")]
 )

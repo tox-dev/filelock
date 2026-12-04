@@ -54,6 +54,7 @@ if TYPE_CHECKING:
 
 
 _T = TypeVar("_T", bound="BaseFileLock")
+_CallbackT = TypeVar("_CallbackT")
 
 
 class FileLockMeta(ABCMeta):
@@ -169,13 +170,7 @@ def _check_cached_options(instance: BaseFileLock, options: LockOptions, extras: 
     }
     mismatches.update(instance._singleton_extra_mismatches(extras))  # ruff:ignore[private-member-access]  # subclass settings participate in singleton identity
     hook = options["on_acquired"]
-    existing_hook = instance.on_acquired
-    # Bound methods are rebuilt on each access; compare their target pair, never arbitrary __eq__.
-    if isinstance(hook, MethodType) and isinstance(existing_hook, MethodType):
-        same_hook = hook.__func__ is existing_hook.__func__ and hook.__self__ is existing_hook.__self__
-    else:
-        same_hook = hook is existing_hook
-    hook_mismatch = not same_hook
+    hook_mismatch = not same_callback(hook, instance.on_acquired)
     if not mismatches and not hook_mismatch:
         return
     msg = "Singleton lock instances cannot be initialized with differing arguments\nNon-matching arguments: "
@@ -186,6 +181,15 @@ def _check_cached_options(instance: BaseFileLock, options: LockOptions, extras: 
     raise ValueError(msg)
 
 
+def same_callback(requested: _CallbackT, existing: _CallbackT) -> bool:
+    # Each attribute access builds a new bound method, so compare its function and target. Equal callables can close
+    # over different state, so anything else must be the same object.
+    if isinstance(requested, MethodType) and isinstance(existing, MethodType):
+        return requested.__func__ is existing.__func__ and requested.__self__ is existing.__self__
+    return requested is existing
+
+
 __all__ = [
     "FileLockMeta",
+    "same_callback",
 ]

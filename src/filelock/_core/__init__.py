@@ -66,7 +66,7 @@ from ._settings import (
     timeout_behavior,
 )
 from ._shutdown import interpreter_exiting, resolve_lazy_imports_before_shutdown
-from ._singleton import FileLockMeta
+from ._singleton import FileLockMeta, same_callback
 from ._state import AcquireWait, FileLockContext, InFlight, ThreadLocalFileContext, delegate_to_current, on_this_stack
 
 __all__ = [
@@ -118,6 +118,7 @@ __all__ = [
     "resolve_poll_interval",
     "resolve_read_write_timeout",
     "resolve_timeout",
+    "same_callback",
     "seconds",
     "timeout_behavior",
     "unregister_owned_descriptor",
