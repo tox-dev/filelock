@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from errno import EIO, ENOSYS
 from pathlib import Path
 from stat import S_IMODE
@@ -201,12 +202,39 @@ def test_singleton_shares_same_on_acquired(tmp_path: Path) -> None:
         first.release(force=True)
 
 
-def test_singleton_rejects_different_on_acquired(tmp_path: Path) -> None:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _EqualHook:
+    def __call__(self, _fd: int) -> None: ...
+
+    def on_acquired(self, _fd: int) -> None: ...
+
+
+@pytest.mark.parametrize(
+    ("first_hook", "second_hook"),
+    [
+        pytest.param(_noop_on_acquired, _failing_on_acquired, id="function"),
+        pytest.param(_EqualHook(), _EqualHook(), id="equal-object"),
+        pytest.param(_EqualHook().on_acquired, _EqualHook().on_acquired, id="method-of-equal-object"),
+    ],
+)
+def test_singleton_rejects_different_on_acquired(
+    tmp_path: Path, first_hook: Callable[[int], None], second_hook: Callable[[int], None]
+) -> None:
     path = str(tmp_path / "a")
-    first = FileLock(path, is_singleton=True, on_acquired=_noop_on_acquired)
+    first = FileLock(path, is_singleton=True, on_acquired=first_hook)
     try:
         with pytest.raises(ValueError, match="on_acquired"):
-            FileLock(path, is_singleton=True, on_acquired=_failing_on_acquired)
+            FileLock(path, is_singleton=True, on_acquired=second_hook)
+    finally:
+        first.release(force=True)
+
+
+def test_singleton_shares_same_bound_method(tmp_path: Path) -> None:
+    hook = _EqualHook()
+    path = str(tmp_path / "a")
+    first = FileLock(path, is_singleton=True, on_acquired=hook.on_acquired)
+    try:
+        assert FileLock(path, is_singleton=True, on_acquired=hook.on_acquired) is first
     finally:
         first.release(force=True)
 

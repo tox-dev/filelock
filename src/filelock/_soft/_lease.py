@@ -31,7 +31,7 @@ from threading import Event, Thread, current_thread
 from typing import TYPE_CHECKING, Final, Literal
 from weakref import WeakMethod
 
-from filelock._core import LeaseSettingsMismatch, check_timeout_max, override, seconds
+from filelock._core import LeaseSettingsMismatch, check_timeout_max, override, same_callback, seconds
 from filelock._filesystem import pin_inode, touch
 from filelock._identity import owner_is_stale
 
@@ -148,8 +148,7 @@ class SoftFileLease(MarkerSoftFileLock):
         )
         if heartbeat_interval != self._heartbeat_interval:
             mismatches["heartbeat_interval"] = (str(passed), str(self._heartbeat_interval))
-        # Equal callables can close over different state.
-        if (on_compromise := kwargs.get("on_compromise")) is not self._on_compromise:
+        if not same_callback(on_compromise := kwargs.get("on_compromise"), self._on_compromise):
             mismatches["on_compromise"] = (str(on_compromise), str(self._on_compromise))
         return mismatches
 
