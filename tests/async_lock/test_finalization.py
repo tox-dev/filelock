@@ -18,6 +18,7 @@ from filelock import (
     BaseAsyncFileLock,
     BaseFileLock,
     FileLock,
+    SoftFileLock,
     Timeout,
 )
 from tests.capability_marks import (
@@ -91,6 +92,24 @@ def test_async_del_without_any_loop_releases_a_sync_backend(tmp_path: Path) -> N
     lock.__del__()  # ruff:ignore[unnecessary-dunder-call]  # a finalizer test cannot ride on collection timing
 
     assert (lock.is_locked, lock.lock_counter, (tmp_path / "a").exists()) == (False, 0, False)
+
+
+@NEEDS_PROMPT_FINALIZATION
+@pytest.mark.parametrize(
+    ("lock_type", "probe_type"),
+    [pytest.param(AsyncFileLock, FileLock, id="async"), pytest.param(AsyncSoftFileLock, SoftFileLock, id="soft")],
+)
+def test_async_lock_dropped_after_its_acquiring_task_finished_releases(
+    lock_type: type[BaseAsyncFileLock], probe_type: type[BaseFileLock], tmp_path: Path
+) -> None:
+    # asyncio.run keeps the acquire proxy as its task's result, so a registry pinning the task kept the lock alive.
+    lock = lock_type(str(tmp_path / "a"))
+    asyncio.run(lock.acquire())
+
+    del lock
+
+    with probe_type(str(tmp_path / "a"), blocking=False) as probe:
+        assert probe.is_locked
 
 
 def test_async_del_schedules_release_on_a_stored_loop_in_another_thread(tmp_path: Path, mocker: MockerFixture) -> None:

@@ -9,11 +9,12 @@ if TYPE_CHECKING:
 
 __spec__ = cast("ModuleSpec", __spec__)
 
-__lazy_modules__ = ["asyncio", f"{__spec__.parent}._transitions"]
+__lazy_modules__ = ["asyncio", "weakref", f"{__spec__.parent}._transitions"]
 
 import asyncio
 import os
 import time
+import weakref
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, NoReturn, TypeVar
 
@@ -303,8 +304,9 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
     @staticmethod
     @override
     def _deadlock_scope() -> Hashable | None:
-        # Only the owning task can deadlock itself on this event loop.
-        return asyncio.current_task()
+        # Only the owning task can deadlock itself on this event loop. The registry must not keep a finished task alive:
+        # its result can be the acquire proxy, which would keep a dropped lock from being finalized and released.
+        return None if (task := asyncio.current_task()) is None else weakref.ref(task)
 
     @override
     def _singleton_extra_mismatches(self, kwargs: Mapping[str, ExtraValue], /) -> dict[str, tuple[str, str]]:
