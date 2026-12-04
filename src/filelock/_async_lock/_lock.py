@@ -16,7 +16,7 @@ import os
 import time
 import weakref
 from dataclasses import dataclass, field, fields
-from typing import TYPE_CHECKING, NoReturn, TypeVar
+from typing import TYPE_CHECKING, Generic, NoReturn, TypeVar
 
 from filelock._core import (
     UNSET_FILE_MODE,
@@ -216,7 +216,7 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
         *,
         blocking: bool | None = None,
         cancel_check: Callable[[], bool] | None = None,
-    ) -> AsyncAcquireReturnProxy:
+    ) -> AsyncAcquireReturnProxy[Self]:
         """
         Acquire the lock and return an async context manager that releases one level on exit.
 
@@ -263,7 +263,7 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
         timeout: float,
         poll_interval: float,
         start_time: float,
-    ) -> AsyncAcquireReturnProxy:
+    ) -> AsyncAcquireReturnProxy[Self]:
         async with self._async_context.transition_gate.hold_for_acquire(
             blocking=blocking,
             cancel_check=cancel_check,
@@ -322,7 +322,7 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
         return mismatches
 
 
-class AsyncAcquireReturnProxy:
+class AsyncAcquireReturnProxy(Generic[_AT]):
     """
     A context-aware object that will release the lock file when exiting.
 
@@ -331,10 +331,10 @@ class AsyncAcquireReturnProxy:
 
     __module__ = "filelock.asyncio"
 
-    def __init__(self, lock: BaseAsyncFileLock) -> None:
-        self.lock = lock
+    def __init__(self, lock: _AT) -> None:
+        self.lock: _AT = lock
 
-    async def __aenter__(self) -> BaseAsyncFileLock:
+    async def __aenter__(self) -> _AT:
         return self.lock
 
     async def __aexit__(

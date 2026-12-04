@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, assert_type, cast
 
 import pytest
 
@@ -256,3 +256,11 @@ async def test_executor_acquire_keeps_filesystem_calls_off_the_loop(tmp_path: Pa
     # The patch is process-wide, so only the lock's own path counts; unrelated loop-thread lstats are not ours.
     assert lstat_threads
     assert threading.get_ident() not in lstat_threads
+
+
+@pytest.mark.asyncio
+async def test_acquire_proxy_keeps_lock_type(tmp_path: Path) -> None:
+    lock = AsyncSoftFileLock(tmp_path / "a")
+    async with await lock.acquire() as locked:
+        assert_type(locked, AsyncSoftFileLock)
+        assert locked is lock
