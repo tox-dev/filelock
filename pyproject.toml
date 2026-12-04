@@ -304,7 +304,7 @@ type = [
 [tool.flake8-lazy]
 standalone.line-length = 120
 standalone.lazy-exclude-modules = [
-  # installs the fork-safety audit hook and register_at_fork callbacks at import
+  # installs the register_at_fork callbacks at import
   "filelock._core._fork",
   "filelock._core._shutdown",
   # installs its sqlite audit hook and fork handler at import, and must fail at import without sqlite3 so the package
