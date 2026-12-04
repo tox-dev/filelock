@@ -20,7 +20,7 @@ import stat
 import sys
 import time
 from contextlib import contextmanager, suppress
-from errno import EINVAL, ENOSPC, ENOSYS, EXDEV
+from errno import EDQUOT, EINVAL, ENOSPC, ENOSYS, EXDEV
 from functools import cache
 from pathlib import Path
 from typing import Final
@@ -51,7 +51,7 @@ def remove_own_file(lock_file: str, fd: int) -> None:  # pragma: win32 no cover
             if os.path.samestat(os.lstat(lock_file), own):
                 Path(lock_file).unlink()
         except OSError as exc:
-            if exc.errno == ENOSPC:
+            if exc.errno in {ENOSPC, EDQUOT}:
                 # A sparse byte makes our failed marker reclaimable without allocating a data block.
                 os.ftruncate(fd, 1)
             raise

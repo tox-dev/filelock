@@ -4,7 +4,7 @@ import itertools
 import os
 import sys
 from contextlib import ExitStack, suppress
-from errno import EBADF, EIO, ENODEV, ENOSPC
+from errno import EBADF, EDQUOT, EIO, ENODEV, ENOSPC
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -47,35 +47,37 @@ def test_write_failure_rolls_back_acquire(lock_path: Path, mocker: MockerFixture
 @NEEDS_STALE_RECLAIM
 @pytest.mark.usefixtures("unchanged_past_grace")
 @pytest.mark.parametrize(
-    ("cleanup_errno", "fail_unlink", "record"),
+    ("errno", "fail_unlink", "record"),
     [
         pytest.param(ENOSPC, False, b"\0", id="create-full"),
         pytest.param(ENOSPC, True, b"\0", id="unlink-full"),
+        pytest.param(EDQUOT, False, b"\0", id="create-quota"),
+        pytest.param(EDQUOT, True, b"\0", id="unlink-quota"),
         pytest.param(EIO, False, b"", id="io-error"),
     ],
 )
 def test_rollback_on_full_filesystem(
-    lock_path: Path, mocker: MockerFixture, cleanup_errno: int, record: bytes, *, fail_unlink: bool
+    lock_path: Path, mocker: MockerFixture, errno: int, record: bytes, *, fail_unlink: bool
 ) -> None:  # pragma: win32 no cover
     open_file = os.open
 
     def open_with_full_directory(path: str, flags: int, mode: int = 0o777) -> int:
         if not fail_unlink and ".break." in path:
-            raise OSError(cleanup_errno, os.strerror(cleanup_errno))
+            raise OSError(errno, os.strerror(errno))
         return open_file(path, flags, mode)
 
     unlink = Path.unlink
 
     def unlink_on_full_filesystem(path: Path, *, missing_ok: bool = False) -> None:
         if fail_unlink and path == lock_path:
-            raise OSError(ENOSPC, os.strerror(ENOSPC))
+            raise OSError(errno, os.strerror(errno))
         unlink(path, missing_ok=missing_ok)
 
     unlinks = mocker.patch.object(Path, "unlink", side_effect=unlink_on_full_filesystem, autospec=True)
     opens = mocker.patch("filelock._filesystem._files.os.open", side_effect=open_with_full_directory, autospec=True)
     writes = mocker.patch(
         "filelock._filesystem._files.os.write",
-        side_effect=OSError(ENOSPC, "record write failed"),
+        side_effect=OSError(errno, "record write failed"),
         autospec=True,
     )
     with pytest.raises(OSError, match="record write failed"):
@@ -86,7 +88,7 @@ def test_rollback_on_full_filesystem(
     assert lock_path.read_bytes() == record
     lock = SoftFileLock(lock_path)
     acquire_after_reclaim(lock)
-    assert lock.is_locked == (cleanup_errno == ENOSPC)
+    assert lock.is_locked == (record == b"\0")
     lock.release()
 
 
