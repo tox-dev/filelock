@@ -314,7 +314,9 @@ def test_lock_file_directory_removed_after_construction_is_recreated(tmp_path: P
 
 
 @pytest.mark.skipif(not CAPABILITIES["unlink-open-file"], reason="needs to remove a directory with an open file")
-def test_lock_file_directory_removed_during_a_hold_is_not_recreated_on_reentry(tmp_path: Path) -> None:
+def test_lock_file_directory_removed_during_a_hold_is_not_recreated_on_reentry(
+    tmp_path: Path,
+) -> None:  # pragma: needs unlink-open-file
     lock = ReadWriteLock(tmp_path / "nested" / "lock.db", is_singleton=False)
     try:
         with lock.write_lock(timeout=1):
