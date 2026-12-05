@@ -12,6 +12,7 @@ pytest.importorskip("sqlite3")
 from pathlib import Path
 
 from filelock import ReadWriteLock, SoftReadWriteLock
+from filelock._sqlite import _connection
 from filelock._sqlite._transactions import _timeout_for_sqlite
 
 if TYPE_CHECKING:
@@ -171,6 +172,8 @@ def test_meta_raises_when_pid_changes_during_singleton_construction(lock_file: s
         pass
 
     pid_box = [os.getpid()]
+    # On 3.15 _connection imports GETPID lazily, and a first use under this patch would bind it to the mock for good.
+    assert _connection.GETPID is os.getpid
     mocker.patch("filelock._sqlite._fork.GETPID", side_effect=lambda: pid_box[0], autospec=True)
     original_init = _Sub.__init__
 
