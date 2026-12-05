@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import sys
 import threading
 import time
@@ -291,6 +292,39 @@ def test_read_write_lock_keeps_constructed_database(tmp_path: Path, monkeypatch:
         assert_read_write_lock_state(str(first_database), "write", available=False)
         assert_read_write_lock_state(str(second_database), "write", available=True)
     lock.close()
+
+
+def test_lock_file_in_a_missing_directory_is_created(tmp_path: Path) -> None:
+    lock = ReadWriteLock(tmp_path / "nested" / "deeper" / "lock.db", is_singleton=False)
+    try:
+        with lock.write_lock(timeout=1):
+            assert (tmp_path / "nested" / "deeper" / "lock.db").is_file()
+    finally:
+        lock.close()
+
+
+def test_lock_file_directory_removed_after_construction_is_recreated(tmp_path: Path) -> None:
+    lock = ReadWriteLock(tmp_path / "nested" / "lock.db", is_singleton=False)
+    try:
+        shutil.rmtree(tmp_path / "nested")
+        with lock.write_lock(timeout=1):
+            assert (tmp_path / "nested" / "lock.db").is_file()
+    finally:
+        lock.close()
+
+
+@pytest.mark.skipif(not CAPABILITIES["unlink-open-file"], reason="needs to remove a directory with an open file")
+def test_lock_file_directory_removed_during_a_hold_is_not_recreated_on_reentry(
+    tmp_path: Path,
+) -> None:  # pragma: needs unlink-open-file
+    lock = ReadWriteLock(tmp_path / "nested" / "lock.db", is_singleton=False)
+    try:
+        with lock.write_lock(timeout=1):
+            shutil.rmtree(tmp_path / "nested")
+            with lock.write_lock(timeout=1):
+                assert not (tmp_path / "nested").exists()
+    finally:
+        lock.close()
 
 
 @pytest.mark.skipif(not CAPABILITIES["posix-subinterpreters"], reason="needs POSIX subinterpreters")
