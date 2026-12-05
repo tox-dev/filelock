@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import os
+import shutil
 from typing import TYPE_CHECKING, Final, Literal, NoReturn
 
 import pytest
@@ -83,6 +84,17 @@ async def test_lock_context_manager(lock_file: str, mode: Literal["read", "write
     with pytest.raises(RuntimeError, match="not held"):
         await lock.release()
     await lock.close()
+
+
+@pytest.mark.asyncio
+async def test_lock_file_directory_missing_at_construction_and_acquisition_is_created(tmp_path: Path) -> None:
+    lock = AsyncReadWriteLock(tmp_path / "nested" / "lock.db", is_singleton=False)
+    try:
+        shutil.rmtree(tmp_path / "nested")
+        async with lock.write_lock(timeout=1):
+            assert (tmp_path / "nested" / "lock.db").is_file()
+    finally:
+        await lock.close()
 
 
 @pytest.mark.parametrize("mode", [pytest.param("read", id="read"), pytest.param("write", id="write")])
