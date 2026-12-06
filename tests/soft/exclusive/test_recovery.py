@@ -57,8 +57,15 @@ def test_stale_lock_not_broken_when_process_alive(lock_path: Path, mocker: Mocke
     assert_times_out(lock_path)
 
 
-def test_stale_lock_not_broken_different_hostname(lock_path: Path) -> None:
-    marker = holder_record(DEAD_PID, host="other-host.example.com")
+@pytest.mark.usefixtures("unchanged_past_grace")
+@pytest.mark.parametrize(
+    "marker",
+    [
+        pytest.param(holder_record(DEAD_PID, host="other-host.example.com"), id="v1"),
+        pytest.param(f"filelock/2\npid={DEAD_PID}\nhost=other-host.example.com\nmode=exclusive\n", id="v2"),
+    ],
+)
+def test_stale_lock_not_broken_different_hostname(lock_path: Path, marker: str) -> None:
     lock_path.write_text(marker, encoding="utf-8")
     lock = SoftFileLock(lock_path)
     acquire_after_reclaim(lock)
@@ -69,6 +76,9 @@ def test_stale_lock_not_broken_different_hostname(lock_path: Path) -> None:
     ("lock_type", "record"),
     [
         pytest.param(SoftFileLock, holder_record(DEAD_PID, host="other-host.example.com"), id="soft"),
+        pytest.param(
+            SoftFileLock, f"filelock/2\npid={DEAD_PID}\nhost=other-host.example.com\nmode=exclusive\n", id="soft-v2"
+        ),
         pytest.param(MarkerSoftFileLock, holder_record(DEAD_PID, host="other-host.example.com"), id="marker-v1"),
         pytest.param(
             MarkerSoftFileLock,

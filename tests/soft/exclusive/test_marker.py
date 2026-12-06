@@ -181,7 +181,7 @@ def test_marker_lock_preserves_live_records(marker: Path, mode: str) -> None:
 
 @pytest.mark.usefixtures("unchanged_past_grace")
 def test_soft_lock_preserves_a_live_protocol_2_record(marker: Path) -> None:
-    # A plain contender publishes protocol 1 and reads none of this record, which still names a live holder.
+    # A plain contender publishes protocol 1, yet must not take this record for a marker still being written.
     with MarkerSoftFileLock(marker):
         record: Final[str] = marker.read_text(encoding="utf-8")
     marker.write_text(record, encoding="utf-8")
