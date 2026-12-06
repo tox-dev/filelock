@@ -1273,10 +1273,11 @@ Windows refuses to rename or delete a file another process holds open, so a peer
 the previous holder's process exits and its handle closes. A holder that keeps running but stops refreshing keeps its
 marker on Windows, while Unix lets a peer reclaim it after ``lease_duration``.
 
-**Do not mix contracts on one path.** The two classes publish different records, and an older legacy contender
-misreads both. ``SoftFileLease`` writes a protocol 2 marker, which a :class:`SoftFileLock <filelock.SoftFileLock>` before
-4.3.4 reads as malformed and evicts once past its grace period, deleting a live lease. ``StrictSoftFileLock`` instead leaves a sentinel that a current ``SoftFileLock`` recognizes and preserves, so it
-blocks rather than breaking in. Only these combinations hold:
+**Do not mix contracts on one path.** The two classes publish different records, and an older legacy contender misreads
+both. ``SoftFileLease`` writes a protocol 2 marker, which a :class:`SoftFileLock <filelock.SoftFileLock>` before 4.3.4
+reads as malformed and evicts once past its grace period, deleting a live lease. ``StrictSoftFileLock`` instead leaves a
+sentinel that a current ``SoftFileLock`` recognizes and preserves, so it blocks rather than breaking in. Only these
+combinations hold:
 
 .. list-table:: Mutual exclusion between contenders
     :header-rows: 1
