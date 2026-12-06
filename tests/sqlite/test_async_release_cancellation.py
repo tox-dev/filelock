@@ -140,6 +140,26 @@ async def test_cancellation_surfaces_rollback_error(
 @ASYNC_READ_WRITE_ENTER
 @pytest.mark.parametrize("mode", [pytest.param("read", id="read"), pytest.param("write", id="write")])
 @pytest.mark.asyncio
+async def test_context_rollback_failure_keeps_body_error(
+    lock_file: str, mocker: MockerFixture, mode: Literal["read", "write"], enter: ReadWriteEnter
+) -> None:
+    finish_rollback = threading.Event()
+    finish_rollback.set()
+    body_error = ValueError("body failed")
+    rollback_error = fail_rollback(mocker, asyncio.get_running_loop(), asyncio.Event(), finish_rollback)
+    lock = AsyncReadWriteLock(lock_file, is_singleton=False)
+
+    with pytest.raises(sqlite3.OperationalError, match="rollback failed") as info:
+        async with enter(lock, mode):
+            raise body_error
+
+    assert (info.value, rollback_error.__context__) == (rollback_error, body_error)
+    await lock.close()
+
+
+@ASYNC_READ_WRITE_ENTER
+@pytest.mark.parametrize("mode", [pytest.param("read", id="read"), pytest.param("write", id="write")])
+@pytest.mark.asyncio
 @XFAIL_WITHOUT_COROUTINE_CANCELLATION
 async def test_context_cancellation_preserves_body_and_rollback_contexts(
     lock_file: str, mocker: MockerFixture, mode: Literal["read", "write"], enter: ReadWriteEnter

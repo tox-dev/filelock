@@ -72,15 +72,8 @@ class AsyncReadWriteLock(AsyncReadWriteBase[ReadWriteLock]):
         :param blocking: wait on contention, or ``None`` for the instance default
         :yields: while the lock is held
         """
-        await self.acquire_read(timeout, blocking=blocking)
-        body_error: BaseException | None = None
-        try:
+        async with await self.acquire_read(timeout, blocking=blocking):
             yield
-        except BaseException as error:
-            body_error = error
-            raise
-        finally:
-            await self._release_in_context(body_error)
 
     async def acquire_read(
         self, timeout: float | None = None, *, blocking: bool | None = None
@@ -132,15 +125,8 @@ class AsyncReadWriteLock(AsyncReadWriteBase[ReadWriteLock]):
         :param blocking: wait on contention, or ``None`` for the instance default
         :yields: while the lock is held
         """
-        await self.acquire_write(timeout, blocking=blocking)
-        body_error: BaseException | None = None
-        try:
+        async with await self.acquire_write(timeout, blocking=blocking):
             yield
-        except BaseException as error:
-            body_error = error
-            raise
-        finally:
-            await self._release_in_context(body_error)
 
     async def acquire_write(
         self, timeout: float | None = None, *, blocking: bool | None = None

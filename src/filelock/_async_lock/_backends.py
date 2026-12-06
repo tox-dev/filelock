@@ -249,14 +249,6 @@ class AsyncReadWriteBase(ForkResettable, Generic[_Backend]):
     def _inherited(self) -> bool:
         return self._creator_pid != os.getpid()
 
-    async def _release_in_context(self, body_error: BaseException | None) -> None:
-        try:
-            await self.release()
-        except BaseException as release_error:
-            if body_error is not None:
-                append_exception_context(release_error, body_error)
-            raise
-
     async def close(self) -> None:
         """
         End this wrapper's holds, wake its waiters, and join its owned worker.
@@ -322,7 +314,12 @@ class AsyncReadWriteProxy(Generic[_LockT]):
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        await self.lock._release_in_context(exc_value)  # ruff:ignore[private-member-access]  # the proxy releases its own lock
+        try:
+            await self.lock.release()
+        except BaseException as release_error:
+            if exc_value is not None:
+                append_exception_context(release_error, exc_value)
+            raise
 
 
 __all__ = [
