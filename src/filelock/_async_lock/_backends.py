@@ -26,13 +26,7 @@ from concurrent import futures
 from concurrent.futures import Future as ConcurrentFuture
 from typing import TYPE_CHECKING, Final, Generic, Literal, ParamSpec, TypeVar, cast
 
-from filelock._core import (
-    ForkResettable,
-    ReadWriteBackend,
-    Timeout,
-    append_exception_context,
-    ensure_current_process,
-)
+from filelock._core import ForkResettable, ReadWriteBackend, Timeout, append_exception_context, ensure_current_process
 from filelock._native import UnixFileLock, WindowsFileLock
 from filelock._soft import SoftFileLease, SoftFileLock, StrictSoftFileLock
 
@@ -328,7 +322,7 @@ class AsyncReadWriteProxy(Generic[_LockT]):
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        await self.lock._release_in_context(exc_value)  # ruff:ignore[private-member-access]  # forwards __aexit__ to the owned lock's context release
+        await self.lock._release_in_context(exc_value)  # ruff:ignore[private-member-access]  # the proxy releases its own lock
 
 
 __all__ = [

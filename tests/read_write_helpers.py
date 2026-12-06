@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import multiprocessing
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Final, Literal, TypeVar
 
 import pytest
@@ -10,7 +11,14 @@ from filelock import ReadWriteLock, Timeout
 if TYPE_CHECKING:
     import os
     import sys
-    from collections.abc import Callable
+    from collections.abc import AsyncGenerator, Callable
+    from contextlib import AbstractAsyncContextManager
+
+    from filelock import AsyncReadWriteLock, AsyncSoftReadWriteLock
+
+    ReadWriteEnter = Callable[
+        [AsyncReadWriteLock | AsyncSoftReadWriteLock, Literal["read", "write"]], AbstractAsyncContextManager[None]
+    ]
 
     if sys.platform == "win32":
         from multiprocessing.connection import PipeConnection as Connection
@@ -43,6 +51,25 @@ INVALID_TIMEOUTS: Final[pytest.MarkDecorator] = pytest.mark.parametrize(
         pytest.param(float("-inf"), "timeout must be a non-negative number or -1, not -inf", id="negative-infinite"),
         pytest.param(float("nan"), "timeout must be a number of seconds, not nan", id="nan"),
     ],
+)
+
+
+def _enter_context(
+    lock: AsyncReadWriteLock | AsyncSoftReadWriteLock, mode: Literal["read", "write"]
+) -> AbstractAsyncContextManager[None]:
+    return lock.read_lock() if mode == "read" else lock.write_lock()
+
+
+@asynccontextmanager
+async def _enter_proxy(
+    lock: AsyncReadWriteLock | AsyncSoftReadWriteLock, mode: Literal["read", "write"]
+) -> AsyncGenerator[None]:
+    async with await (lock.acquire_read() if mode == "read" else lock.acquire_write()):
+        yield
+
+
+ASYNC_READ_WRITE_ENTER: Final[pytest.MarkDecorator] = pytest.mark.parametrize(
+    "enter", [pytest.param(_enter_context, id="context"), pytest.param(_enter_proxy, id="proxy")]
 )
 
 
@@ -124,8 +151,10 @@ class Interrupt(BaseException):
 
 __all__ = [
     "ACQUIRE_SETTINGS",
+    "ASYNC_READ_WRITE_ENTER",
     "INVALID_TIMEOUTS",
     "Interrupt",
+    "ReadWriteEnter",
     "assert_read_write_lock_state",
     "interrupt_once",
     "writer_gets_in",

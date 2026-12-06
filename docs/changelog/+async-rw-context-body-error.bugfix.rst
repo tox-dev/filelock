@@ -1,4 +1,4 @@
-Exiting an :class:`~filelock.AsyncSoftReadWriteLock` context manager (via ``read_lock()``, ``write_lock()``,
-``acquire_read()``, or ``acquire_write()``) or an :class:`~filelock.AsyncReadWriteLock` acquire proxy (via
-``acquire_read()`` or ``acquire_write()``) now preserves an exception raised in the context body when releasing the
-lock also fails with its own exception context, such as a release cancellation chained to a backend failure.
+When releasing an :class:`~filelock.AsyncSoftReadWriteLock`, or an :class:`~filelock.AsyncReadWriteLock` entered
+through ``acquire_read()`` or ``acquire_write()``, fails at the end of an ``async with`` block that raised, the block's
+exception now stays in the release error's context chain, as it already did for ``AsyncReadWriteLock.read_lock()`` and
+``write_lock()``.
