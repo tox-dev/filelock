@@ -15,7 +15,7 @@ from capabilities import CAPABILITIES
 
 pytest.importorskip("sqlite3")
 from filelock import ReadWriteLock, Timeout
-from tests.capability_marks import SKIP_ON_UNRELIABLE_PROCESS_SYNC
+from tests.capability_marks import NEEDS_AUDIT_EVENTS, SKIP_ON_UNRELIABLE_PROCESS_SYNC
 from tests.process_helpers import cleanup_processes
 from tests.read_write_helpers import assert_read_write_lock_state, writer_gets_in
 from tests.sqlite.process_support import PROCESS_DEADLINE, acquire_lock
@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from multiprocessing.synchronize import Event as EventType
     from pathlib import Path
 
+    from _typeshed import StrOrBytesPath  # simplint: ignore[private-import-path]  # audit hook payload type
     from pytest_mock import MockerFixture
 
 
@@ -325,6 +326,51 @@ def test_lock_file_directory_removed_during_a_hold_is_not_recreated_on_reentry(
                 assert not (tmp_path / "nested").exists()
     finally:
         lock.close()
+
+
+@NEEDS_AUDIT_EVENTS
+@pytest.mark.skipif(not CAPABILITIES["unlink-open-file"], reason="needs to remove a directory with an open file")
+def test_lock_file_directory_removed_during_a_wait_is_not_recreated(
+    tmp_path: Path,
+) -> None:  # pragma: needs unlink-open-file
+    directory = tmp_path / "nested"
+    holder = ReadWriteLock(directory / "lock.db", is_singleton=False)
+    waiter = ReadWriteLock(directory / "lock.db", is_singleton=False)
+    connected = threading.Event()
+    waiting: threading.Thread | None = None
+    outcome: BaseException | None = None
+
+    # Typed for the os.mkdir payload the hook reads; every other event returns before touching args.
+    # Remove the directory whenever the waiter is about to recreate it, so a recreating retry wins a new database.
+    def remove_directory_when_recreated(  # pragma: no cover - interpreter audit hooks run with tracing disabled
+        event: str, args: tuple[StrOrBytesPath, ...]
+    ) -> None:
+        if threading.current_thread() is not waiting:
+            return
+        if event == "sqlite3.connect/handle":
+            connected.set()
+        elif event == "os.mkdir" and connected.is_set() and args[0] == str(directory):
+            shutil.rmtree(directory)
+
+    def wait() -> None:
+        nonlocal outcome
+        try:
+            waiter.acquire_write(timeout=0.5)
+        except Timeout as error:
+            outcome = error
+
+    holder.acquire_write()
+    try:
+        sys.addaudithook(remove_directory_when_recreated)
+        waiting = threading.Thread(target=wait)
+        waiting.start()
+        waiting.join()
+        waiting = None
+        assert isinstance(outcome, Timeout)
+    finally:
+        holder.release()
+        holder.close()
+        waiter.close()
 
 
 @pytest.mark.skipif(not CAPABILITIES["posix-subinterpreters"], reason="needs POSIX subinterpreters")
