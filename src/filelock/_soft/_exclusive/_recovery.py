@@ -86,15 +86,6 @@ class MarkerRecovery(MarkerPublication):
             if owner_is_stale(*holder):
                 self._take_over(marker, holder[0])
 
-    def _marker_unchanged_for(self, marker: os.stat_result) -> float:
-        # A peer can recreate a marker with the same inode and mtime.
-        now: Final[float] = time.monotonic()
-        key: Final[tuple[float, int, int]] = marker.st_mtime, marker.st_ino, marker.st_ctime_ns
-        if (seen := self._marker_seen) is None or seen[0] != key:
-            self._marker_seen = key, now
-            return 0.0
-        return now - seen[1]
-
     def _take_over(self, marker: os.stat_result, breaker_pid: int | None) -> None:
         # Atomic exchange keeps a marker at the lock path throughout takeover.
         if exchange_supported():  # pragma: win32 no cover
@@ -251,6 +242,15 @@ class MarkerRecovery(MarkerPublication):
                             Path(name).unlink()
             finally:
                 os.close(fd)
+
+    def _marker_unchanged_for(self, marker: os.stat_result) -> float:
+        # A peer can recreate a marker with the same inode and mtime.
+        now: Final[float] = time.monotonic()
+        key: Final[tuple[float, int, int]] = marker.st_mtime, marker.st_ino, marker.st_ctime_ns
+        if (seen := self._marker_seen) is None or seen[0] != key:
+            self._marker_seen = key, now
+            return 0.0
+        return now - seen[1]
 
     @override
     def _try_break_expired_lock(self) -> None:
