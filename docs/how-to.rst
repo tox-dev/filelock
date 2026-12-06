@@ -1295,8 +1295,8 @@ combinations hold:
     - - ``SoftFileLock`` with ``SoftFileLease``
       - Yes, from filelock 4.3.4 on and while the legacy contender's ``lifetime`` is ``None``: it waits, and reclaims
         the marker only once its holder's process is provably gone, which a holder on another host never is. A
-        ``lifetime`` removes the marker by age instead, live or not. A pre-4.3.4 ``SoftFileLock`` reads the protocol 2
-        marker as malformed and evicts it.
+        ``lifetime`` instead removes a marker its holder has not refreshed for that long, live or not. A pre-4.3.4
+        ``SoftFileLock`` reads the protocol 2 marker as malformed and evicts it.
     - - ``StrictSoftFileLock`` with ``SoftFileLease``
       - The lease waits out a strict holder, but a strict contender never reclaims an expired lease.
 
