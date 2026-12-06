@@ -111,8 +111,7 @@ def test_symlink_swapped_in_after_denied_create_is_refused_whatever_its_target(
 
     mocker.patch("os.open", side_effect=swap_in_symlink_on_create, autospec=True)
     # O_NOFOLLOW reports ELOOP on Linux and macOS, EFTYPE on NetBSD, and EMLINK on FreeBSD.
-    symlink_errnos = {ELOOP, EMLINK, getattr(errno, "EFTYPE", ELOOP)}
-    with pytest.raises(OSError, check=lambda error: error.errno in symlink_errnos):
+    with pytest.raises(OSError, check=lambda error: error.errno in {ELOOP, EMLINK, getattr(errno, "EFTYPE", ELOOP)}):
         FileLock(lock_path, is_singleton=False).acquire(timeout=0)
 
 
