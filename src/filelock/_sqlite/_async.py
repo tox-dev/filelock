@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 
 from filelock._async_lock import AsyncReadWriteBase, AsyncReadWriteProxy
 from filelock._core import (
-    append_exception_context,
     ensure_current_process,
     fork_transition,
     override,
@@ -123,14 +122,6 @@ class AsyncReadWriteLock(AsyncReadWriteBase[ReadWriteLock]):
             self.timeout if timeout is None else timeout,
             blocking=self.blocking if blocking is None else blocking,
         )
-
-    async def _release_in_context(self, body_error: BaseException | None) -> None:
-        try:
-            await self.release()
-        except BaseException as release_error:
-            if body_error is not None:
-                append_exception_context(release_error, body_error)
-            raise
 
     @asynccontextmanager
     async def write_lock(self, timeout: float | None = None, *, blocking: bool | None = None) -> AsyncGenerator[None]:

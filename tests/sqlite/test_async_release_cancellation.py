@@ -135,11 +135,12 @@ async def test_cancellation_surfaces_rollback_error(
         executor.submit(int)
 
 
+@pytest.mark.parametrize("via", [pytest.param("context", id="context"), pytest.param("proxy", id="proxy")])
 @pytest.mark.parametrize("mode", [pytest.param("read", id="read"), pytest.param("write", id="write")])
 @pytest.mark.asyncio
 @XFAIL_WITHOUT_COROUTINE_CANCELLATION
 async def test_context_cancellation_preserves_body_and_rollback_contexts(
-    lock_file: str, mocker: MockerFixture, mode: Literal["read", "write"]
+    lock_file: str, mocker: MockerFixture, mode: Literal["read", "write"], via: Literal["context", "proxy"]
 ) -> None:
     rollback_started = asyncio.Event()
     finish_rollback = threading.Event()
@@ -155,7 +156,12 @@ async def test_context_cancellation_preserves_body_and_rollback_contexts(
     lock = AsyncReadWriteLock(lock_file, is_singleton=False)
 
     async def fail_in_context() -> None:
-        async with lock.read_lock() if mode == "read" else lock.write_lock():
+        enter = (
+            (lock.read_lock() if mode == "read" else lock.write_lock())
+            if via == "context"
+            else await (lock.acquire_read() if mode == "read" else lock.acquire_write())
+        )
+        async with enter:
             raise body_error
 
     task = asyncio.create_task(fail_in_context())
