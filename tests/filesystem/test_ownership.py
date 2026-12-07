@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import stat
 import sys
+from contextlib import closing
 from errno import EIO
 from functools import partial
 from pathlib import Path
@@ -154,6 +155,38 @@ def test_descriptor_ownership_preserves_flags(  # pragma: linux cover
     fcntl = pytest.importorskip("ctypes").CDLL(None).fcntl
     before = fcntl(sticky_fd, 3)
     assert (reported_owner() is None, fcntl(sticky_fd, 3)) == (allowed, before)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="O_NOATIME is a Linux ownership check")
+@pytest.mark.parametrize(("fs_type", "capability"), [(0x01021994, 0)])
+@pytest.mark.parametrize("overflowuid", [pytest.param(True, id="matching"), pytest.param(False, id="unreadable")])
+@pytest.mark.usefixtures("local_filesystem")
+def test_read_write_lock_verifies_its_descriptor_owner(  # pragma: linux cover
+    tmp_path: Path, mocker: MockerFixture, *, overflowuid: bool
+) -> None:
+    pytest.importorskip("sqlite3")
+    from filelock import ReadWriteLock
+
+    mocker.patch.object(
+        filelock._filesystem._ownership,
+        "_linux_owner_probe",
+        new=filelock._filesystem._ownership._linux_owner_probe.__wrapped__,
+    )
+    mocker.patch.object(
+        Path,
+        "read_text",
+        autospec=True,
+        return_value=str(os.geteuid()),
+        side_effect=None if overflowuid else FileNotFoundError,
+    )
+    mocker.patch.object(Path, "read_bytes", autospec=True, side_effect=FileNotFoundError)
+    tmp_path.chmod(0o1777)
+    with closing(ReadWriteLock(tmp_path / "lock.db", is_singleton=False)) as lock:
+        for _ in range(2):
+            with lock.read_lock():
+                assert lock._con is not None and lock._con.in_transaction
+            with lock.write_lock():
+                assert lock._con is not None and lock._con.in_transaction
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="O_NOATIME is a Linux ownership check")

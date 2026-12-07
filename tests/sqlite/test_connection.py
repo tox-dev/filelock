@@ -176,6 +176,22 @@ def test_read_write_lock_checks_owner_of_reused_probe(  # pragma: needs foreign-
             ReadWriteLock(lock_path_in_shared_tmp, is_singleton=False)
 
 
+@pytest.mark.skipif(sys.platform not in {"linux", "android"}, reason="ownership proof uses Linux procfs")
+def test_read_write_lock_with_mapped_overflow_uid(  # pragma: win32 no cover  # pragma: darwin no cover
+    sticky_dir_with_mapped_owner: Path,
+) -> None:
+    path = sticky_dir_with_mapped_owner / "lock.db"
+    with closing(ReadWriteLock(path, is_singleton=False)) as lock:
+        with lock.read_lock():
+            with ReadWriteLock(path, is_singleton=False).read_lock():
+                pass
+            # The next connection reuses the probe left idle beside the holder.
+            with ReadWriteLock(path, is_singleton=False).read_lock():
+                pass
+        with lock.write_lock():
+            assert lock._con is not None and lock._con.in_transaction
+
+
 def test_read_write_lock_refuses_a_wal_database(lock_file: str) -> None:
     _convert_to_wal(lock_file)
     with pytest.raises(ValueError, match="WAL-mode"):
