@@ -234,6 +234,8 @@ class _TaskOwners:
             mode = self._mode
         if not still_held():
             self._finish_transition(mode=None)
+            if force:
+                return
             msg = f"Cannot release a lock on {lock_file} that is not held by this task"
             raise RuntimeError(msg)
         try:
