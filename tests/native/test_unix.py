@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import errno
 import os
 import signal
 import sys
 import time
-from errno import EACCES, ELOOP, EWOULDBLOCK
+from errno import EACCES, ELOOP, EMLINK, EWOULDBLOCK
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Final
 
@@ -109,7 +110,8 @@ def test_symlink_swapped_in_after_denied_create_is_refused_whatever_its_target(
         return real_open(path, flags, mode, dir_fd=dir_fd)
 
     mocker.patch("os.open", side_effect=swap_in_symlink_on_create, autospec=True)
-    with pytest.raises(OSError, match=rf"^\[Errno {ELOOP}\] "):
+    # O_NOFOLLOW reports ELOOP on Linux and macOS, EFTYPE on NetBSD, and EMLINK on FreeBSD.
+    with pytest.raises(OSError, check=lambda error: error.errno in {ELOOP, EMLINK, getattr(errno, "EFTYPE", ELOOP)}):
         FileLock(lock_path, is_singleton=False).acquire(timeout=0)
 
 
