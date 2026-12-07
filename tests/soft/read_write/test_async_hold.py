@@ -215,3 +215,45 @@ def _evict_every_holder(tmp_path: Path) -> None:
     lock_file = str(tmp_path / "foo.lock")
     log = GenerationLog(OsFiles(lock_file), lock_file, f"{lock_file}.rw")
     assert log.commit(Snapshot(generation=log.latest().generation + 1, writer=None, readers=frozenset()))
+
+
+@pytest.mark.asyncio
+async def test_async_soft_read_after_sync_release_of_lost_hold_takes_a_fresh_hold(tmp_path: Path) -> None:
+    lost = threading.Event()
+    lock: Final[AsyncSoftReadWriteLock] = make_async_lock(
+        tmp_path,
+        is_singleton=True,
+        heartbeat_interval=0.05,
+        stale_threshold=TASK_WAIT,
+        on_compromise=lambda _compromise: lost.set(),
+    )
+    await lock.acquire_read(timeout=TASK_WAIT)
+    _evict_every_holder(tmp_path)
+    assert await asyncio.to_thread(lost.wait, TASK_WAIT)
+    SoftReadWriteLock(lock.lock_file).release(force=True)
+
+    writer_got_in = await asyncio.create_task(read_and_probe(lock))
+
+    assert not writer_got_in
+    assert lock.compromise is None
+    await lock.close()
+
+
+@pytest.mark.asyncio
+async def test_async_soft_read_after_sync_close_of_lost_hold_raises_closed(tmp_path: Path) -> None:
+    lost = threading.Event()
+    lock: Final[AsyncSoftReadWriteLock] = make_async_lock(
+        tmp_path,
+        is_singleton=True,
+        heartbeat_interval=0.05,
+        stale_threshold=TASK_WAIT,
+        on_compromise=lambda _compromise: lost.set(),
+    )
+    await lock.acquire_read(timeout=TASK_WAIT)
+    _evict_every_holder(tmp_path)
+    assert await asyncio.to_thread(lost.wait, TASK_WAIT)
+    SoftReadWriteLock(lock.lock_file).close()
+
+    with pytest.raises(RuntimeError, match="has been closed"):
+        await asyncio.create_task(lock.acquire_read(timeout=1))
+    await lock.close()
