@@ -1,4 +1,3 @@
-:class:`~filelock.AsyncSoftReadWriteLock` now checks whether its backend still holds the lock before raising a
-compromise error during admission, so releasing or closing a compromised hold through the shared
-:class:`~filelock.SoftReadWriteLock` singleton no longer leaves subsequent async acquisitions stuck reporting the
-released hold as lost.
+After a compromised hold of :class:`~filelock.AsyncSoftReadWriteLock` is released or closed through the shared
+:class:`~filelock.SoftReadWriteLock` singleton, the next async acquire takes a fresh hold, or reports the lock closed,
+instead of reporting the released hold as lost every time.
