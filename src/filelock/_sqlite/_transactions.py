@@ -266,11 +266,11 @@ def _timeout_for_sqlite(timeout: float, *, blocking: bool, already_waited: float
         msg = "timeout must be a non-negative number or -1"
         raise ValueError(msg)
 
-    timeout_ms = int((max(timeout - already_waited, 0) if timeout > 0 else timeout) * 1000)
+    timeout_ms = (max(timeout - already_waited, 0) if timeout > 0 else timeout) * 1000
     if timeout_ms > max_timeout_ms or timeout_ms < 0:
         _LOGGER.warning("timeout %s is too large for SQLite, using %s ms instead", timeout, max_timeout_ms)
         return max_timeout_ms
-    return timeout_ms
+    return int(timeout_ms)
 
 
 __all__ = [
