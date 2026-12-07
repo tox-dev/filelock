@@ -159,10 +159,12 @@ def test_descriptor_ownership_preserves_flags(  # pragma: linux cover
 
 @pytest.mark.skipif(sys.platform != "linux", reason="O_NOATIME is a Linux ownership check")
 @pytest.mark.parametrize(("fs_type", "capability"), [(0x01021994, 0)])
-@pytest.mark.parametrize("overflowuid", [pytest.param(True, id="matching"), pytest.param(False, id="unreadable")])
+@pytest.mark.parametrize(
+    "sysctl_error", [pytest.param(None, id="matching"), pytest.param(FileNotFoundError, id="unreadable")]
+)
 @pytest.mark.usefixtures("local_filesystem")
 def test_read_write_lock_verifies_its_descriptor_owner(  # pragma: linux cover
-    tmp_path: Path, mocker: MockerFixture, *, overflowuid: bool
+    tmp_path: Path, mocker: MockerFixture, sysctl_error: type[OSError] | None
 ) -> None:
     pytest.importorskip("sqlite3")
     from filelock import ReadWriteLock
@@ -177,16 +179,18 @@ def test_read_write_lock_verifies_its_descriptor_owner(  # pragma: linux cover
         "read_text",
         autospec=True,
         return_value=str(os.geteuid()),
-        side_effect=None if overflowuid else FileNotFoundError,
+        side_effect=sysctl_error,
     )
     mocker.patch.object(Path, "read_bytes", autospec=True, side_effect=FileNotFoundError)
     tmp_path.chmod(0o1777)
     with closing(ReadWriteLock(tmp_path / "lock.db", is_singleton=False)) as lock:
         for _ in range(2):
             with lock.read_lock():
-                assert lock._con is not None and lock._con.in_transaction
+                assert lock._con is not None
+                assert lock._con.in_transaction
             with lock.write_lock():
-                assert lock._con is not None and lock._con.in_transaction
+                assert lock._con is not None
+                assert lock._con.in_transaction
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="O_NOATIME is a Linux ownership check")

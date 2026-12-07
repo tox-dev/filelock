@@ -189,7 +189,8 @@ def test_read_write_lock_with_mapped_overflow_uid(  # pragma: win32 no cover  # 
             with ReadWriteLock(path, is_singleton=False).read_lock():
                 pass
         with lock.write_lock():
-            assert lock._con is not None and lock._con.in_transaction
+            assert lock._con is not None
+            assert lock._con.in_transaction
 
 
 def test_read_write_lock_refuses_a_wal_database(lock_file: str) -> None:
