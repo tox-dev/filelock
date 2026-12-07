@@ -169,6 +169,7 @@ def test_read_write_lock_verifies_its_descriptor_owner(  # pragma: linux cover
     pytest.importorskip("sqlite3")
     from filelock import ReadWriteLock
 
+    assert sys.platform == "linux"
     mocker.patch.object(
         filelock._filesystem._ownership,
         "_linux_owner_probe",
@@ -182,7 +183,7 @@ def test_read_write_lock_verifies_its_descriptor_owner(  # pragma: linux cover
         side_effect=sysctl_error,
     )
     mocker.patch.object(Path, "read_bytes", autospec=True, side_effect=FileNotFoundError)
-    tmp_path.chmod(0o1777)
+    tmp_path.chmod(0o1700)
     with closing(ReadWriteLock(tmp_path / "lock.db", is_singleton=False)) as lock:
         for _ in range(2):
             with lock.read_lock():
