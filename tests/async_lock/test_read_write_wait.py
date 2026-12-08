@@ -53,12 +53,11 @@ class _SoftPair(_Make):
         self, path: Path, *, is_singleton: bool
     ) -> tuple[SoftReadWriteLock, AsyncSoftReadWriteLock]:
         lock_file = path / "lock"
-        # A release gives up once one withdrawal attempt outlasts stale_threshold, which a loaded runner can stall past.
         return (
             SoftReadWriteLock(
-                lock_file, is_singleton=is_singleton, heartbeat_interval=0.1, stale_threshold=10, poll_interval=0.02
+                lock_file, is_singleton=is_singleton, heartbeat_interval=0.1, stale_threshold=0.5, poll_interval=0.02
             ),
-            AsyncSoftReadWriteLock(lock_file, heartbeat_interval=0.1, stale_threshold=10, poll_interval=0.02),
+            AsyncSoftReadWriteLock(lock_file, heartbeat_interval=0.1, stale_threshold=0.5, poll_interval=0.02),
         )
 
 
