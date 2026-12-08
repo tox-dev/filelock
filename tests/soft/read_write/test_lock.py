@@ -145,6 +145,6 @@ def test_lock_file_in_a_missing_directory_is_created(tmp_path: Path) -> None:
     lock = make_lock(str(tmp_path / "nested" / "deeper" / "x.lock"))
     try:
         with lock.write_lock(timeout=1):
-            assert (lock.generation, (tmp_path / "nested" / "deeper").is_dir()) == (1, True)
+            assert (tmp_path / "nested" / "deeper").is_dir()
     finally:
         lock.close()

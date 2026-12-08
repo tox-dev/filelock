@@ -112,7 +112,8 @@ def test_removing_the_log_recovers_without_admitting_a_second_writer(lock_file: 
     with lock.write_lock(timeout=2):
         pass
     _remove_log(lock_file)
-    peer = make_lock(lock_file)
+    # a lease long enough to outlast a slow first commit, so the peer enters the new log at generation 1
+    peer = make_lock(lock_file, stale_threshold=5)
     try:
         with peer.write_lock(timeout=2):
             assert peer.generation == 1
