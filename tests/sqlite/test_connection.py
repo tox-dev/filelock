@@ -14,7 +14,7 @@ from capabilities import CAPABILITIES
 pytest.importorskip("sqlite3")
 import sqlite3
 
-from filelock import ReadWriteLock
+from filelock import ReadWriteLock, Timeout
 from filelock._sqlite._connection import ForkSafeConnection
 from tests.capability_marks import (
     NEEDS_FIFO,
@@ -181,16 +181,13 @@ def test_read_write_lock_with_mapped_overflow_uid(  # pragma: win32 no cover  # 
     sticky_dir_with_mapped_owner: Path,
 ) -> None:
     path = sticky_dir_with_mapped_owner / "lock.db"
-    with closing(ReadWriteLock(path, is_singleton=False)) as lock:
-        with lock.read_lock():
-            with ReadWriteLock(path, is_singleton=False).read_lock():
+    with closing(ReadWriteLock(path, is_singleton=False)) as lock, lock.read_lock():
+        # The second reader leaves its probe idle beside the holder, and the third reuses it.
+        for _ in range(2):
+            with closing(ReadWriteLock(path, is_singleton=False)) as reader, reader.read_lock():
                 pass
-            # The next connection reuses the probe left idle beside the holder.
-            with ReadWriteLock(path, is_singleton=False).read_lock():
-                pass
-        with lock.write_lock():
-            assert lock._con is not None
-            assert lock._con.in_transaction
+        with closing(ReadWriteLock(path, is_singleton=False)) as writer, pytest.raises(Timeout):
+            writer.acquire_write(timeout=0)
 
 
 def test_read_write_lock_refuses_a_wal_database(lock_file: str) -> None:
