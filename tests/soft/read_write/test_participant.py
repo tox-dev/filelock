@@ -106,7 +106,6 @@ def test_leave_retries_after_a_stalled_attempt_loses(
     read_stalls: list[float],
     lost_attempts: list[float],
 ) -> None:
-    # A loaded runner can stall one attempt past the stale threshold while a peer wins the same generation.
     now = 0.0
 
     def clock() -> float:

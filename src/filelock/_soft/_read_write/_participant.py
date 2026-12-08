@@ -174,7 +174,7 @@ class Participant:
         with suppress(TreeReplacedError):
             try:
                 while True:
-                    # A stall inside one attempt says nothing about peers, so only a loss that began late gives up.
+                    # One stalled attempt says nothing about peers; only a loss that began late gives up.
                     late = self._clock() >= give_up
                     if self.token not in (latest := self._log.latest()).members:
                         break
