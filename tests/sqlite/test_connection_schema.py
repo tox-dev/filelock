@@ -126,19 +126,23 @@ def test_read_write_lock_refuses_large_application_schema(
         for first, second in itertools.islice(itertools.permutations(columns, 2), unique_per_row)
     )
     column_spec = f"{','.join(columns)}{constraints}".ljust(row_length)
-    with closing(sqlite3.connect(database)) as connection:
-        # One transaction commits the whole schema with a single sync, which slow Windows disks need.
-        statements = ";\n".join(f"CREATE TABLE t{number}({column_spec})" for number in range(rows))
-        connection.executescript(f"BEGIN;\n{statements};\nCOMMIT;")
+    _create_tables(database, [f"t{number}({column_spec})" for number in range(rows)])
 
     with pytest.raises(ValueError, match="schema"):
         ReadWriteLock(database, is_singleton=False).acquire_read(timeout=1)
 
 
+def _create_tables(database: Path, tables: list[str]) -> None:
+    with closing(sqlite3.connect(database)) as connection:
+        # One transaction commits the whole schema with a single sync; a sync per table exceeds the per-test timeout
+        # on a loaded Windows runner disk.
+        statements = "".join(f"CREATE TABLE {table};\n" for table in tables)
+        connection.executescript(f"BEGIN;\n{statements}COMMIT;")
+
+
 def test_read_write_lock_accepts_small_application_schema(tmp_path: Path) -> None:
     database = tmp_path / "lock.db"
-    with closing(sqlite3.connect(database)) as connection:
-        connection.executescript("".join(f"CREATE TABLE t{number}(value);" for number in range(20)))
+    _create_tables(database, [f"t{number}(value)" for number in range(20)])
 
     with (
         closing(ReadWriteLock(database, is_singleton=False)) as reader,
