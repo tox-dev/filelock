@@ -1274,7 +1274,7 @@ the previous holder's process exits and its handle closes. A holder that keeps r
 marker on Windows, while Unix lets a peer reclaim it after ``lease_duration``.
 
 **Do not mix contracts on one path.** The two classes publish different records, and an older legacy contender misreads
-both. ``SoftFileLease`` writes a protocol 2 marker, which a :class:`SoftFileLock <filelock.SoftFileLock>` before 4.3.4
+both. ``SoftFileLease`` writes a protocol 2 marker, which a :class:`SoftFileLock <filelock.SoftFileLock>` before 4.4.0
 reads as malformed and evicts once past its grace period, deleting a live lease. ``StrictSoftFileLock`` instead leaves a
 sentinel that a current ``SoftFileLock`` recognizes and preserves, so it blocks rather than breaking in. Only these
 combinations hold:
@@ -1293,9 +1293,9 @@ combinations hold:
         ``SoftFileLock`` misreads the sentinel and can break in. On POSIX, strict acquisition refuses a sentinel owned
         by another account under a sticky parent, since its owner could remove it during the hold.
     - - ``SoftFileLock`` with ``SoftFileLease``
-      - Yes, from filelock 4.3.4 on and while the legacy contender's ``lifetime`` is ``None``: it waits, and reclaims
+      - Yes, from filelock 4.4.0 on and while the legacy contender's ``lifetime`` is ``None``: it waits, and reclaims
         the marker only once its holder's process is provably gone, which a holder on another host never is. A
-        ``lifetime`` instead removes a marker its holder has not refreshed for that long, live or not. A pre-4.3.4
+        ``lifetime`` instead removes a marker its holder has not refreshed for that long, live or not. A pre-4.4.0
         ``SoftFileLock`` reads the protocol 2 marker as malformed and evicts it.
     - - ``StrictSoftFileLock`` with ``SoftFileLease``
       - The lease waits out a strict holder, but a strict contender never reclaims an expired lease.
