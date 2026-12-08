@@ -136,7 +136,11 @@ def test_soft_read_on_a_lost_hold_raises(lost_lock: SoftReadWriteLock, lost: thr
 
 def _evict_every_holder(lock_file: str) -> None:
     log = GenerationLog(OsFiles(lock_file), lock_file, f"{lock_file}.rw")
-    assert log.commit(Snapshot(generation=log.latest().generation + 1, writer=None, readers=frozenset()))
+    # Under load the hold's sweep can delete this commit's staged file, and a peer then retries on a fresh snapshot.
+    assert any(
+        log.commit(Snapshot(generation=log.latest().generation + 1, writer=None, readers=frozenset()))
+        for _ in range(20)
+    )
 
 
 def test_soft_read_after_the_lost_hold_drains_asks_the_log(lost_lock: SoftReadWriteLock, lost: threading.Event) -> None:
