@@ -1,4 +1,3 @@
-A :class:`~filelock.SoftFileLock` and a :class:`~filelock.MarkerSoftFileLock` or :class:`~filelock.SoftFileLease` can
-now share a path: a plain contender treats their *protocol 2* marker as a live holder, waits for it, even on another
-host, and reclaims it only on proof that its owner is gone, naming that owner when it cannot prove it. Before, it read
-the marker as one still being written, evicted it two seconds later, and both processes held the lock.
+A :class:`~filelock.SoftFileLock` can now share a path with a :class:`~filelock.MarkerSoftFileLock` or
+:class:`~filelock.SoftFileLease`: it waits for their live holder until the owner is proven gone or its own ``lifetime``
+expires the marker, instead of evicting it after two seconds while both processes held the lock.
