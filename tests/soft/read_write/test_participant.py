@@ -142,6 +142,36 @@ def test_leave_retries_after_a_stalled_attempt_loses(
 
 
 @pytest.mark.requires_hard_links
+def test_leave_succeeds_when_a_peer_evicts_the_holder_during_a_late_loss(
+    lock_file: str, files: OsFiles, root: str, mocker: MockerFixture
+) -> None:
+    now = 0.0
+
+    def clock() -> float:
+        return now
+
+    reader = make_participant(files, lock_file, "read", stale_threshold=2, clock=clock)
+    reader.publish()
+    assert reader.advance()
+    real_commit = GenerationLog.commit
+    attempts = []
+
+    def lose_then_get_evicted(log: GenerationLog, successor: Snapshot) -> bool:
+        nonlocal now
+        attempts.append(now)
+        if len(attempts) == 1:
+            now += 2.5
+        else:
+            assert real_commit(log, successor)
+        return False
+
+    mocker.patch.object(GenerationLog, "commit", autospec=True, side_effect=lose_then_get_evicted)
+    reader.leave()
+
+    assert (GenerationLog(files, lock_file, root).latest().members, attempts) == (frozenset(), [0.0, 2.5])
+
+
+@pytest.mark.requires_hard_links
 def test_waiting_contender_republishes_a_swept_record(lock_file: str, files: OsFiles, root: str) -> None:
     writer = make_participant(files, lock_file, "write")
     writer.publish()
