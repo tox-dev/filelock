@@ -186,7 +186,8 @@ class Participant:
                     if self._log.commit(successor):
                         break
                     if late:
-                        if self.token not in self._log.latest().members:  # a peer evicted it as stale
+                        # A peer evicted it, or our commit landed but reported a loss.
+                        if self.token not in self._log.latest().members:
                             break
                         msg = "could not withdraw holder from generation log before its stale threshold"
                         raise SoftFileLockProtocolError(self._log.lock_file, None, msg)
