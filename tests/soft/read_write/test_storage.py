@@ -169,6 +169,18 @@ def test_write_head_leaves_a_log_with_another_epoch_alone(tmp_path: Path, entrie
 
 
 @pytest.mark.parametrize("entries", [pytest.param({}, id="missing"), pytest.param({"epoch": b"other\n"}, id="other")])
+def test_link_adds_no_record_to_a_log_of_another_epoch(tmp_path: Path, entries: dict[str, bytes]) -> None:
+    staged = f".commit-{'b' * 32}"
+    for name, data in {staged: b"staged", **entries}.items():
+        (tmp_path / name).write_bytes(data)
+    linked = OsFiles(str(tmp_path / "x.lock")).link(str(tmp_path / staged), str(tmp_path / f"{1:020d}"), epoch=_EPOCH)
+    assert (linked, {path.name: path.read_bytes() for path in tmp_path.iterdir()}) == (
+        False,
+        {staged: b"staged", **entries},
+    )
+
+
+@pytest.mark.parametrize("entries", [pytest.param({}, id="missing"), pytest.param({"epoch": b"other\n"}, id="other")])
 def test_unlink_leaves_a_record_of_another_epoch_alone(tmp_path: Path, entries: dict[str, bytes]) -> None:
     record = f"{1:020d}"
     for name, data in {record: b"victim", **entries}.items():
