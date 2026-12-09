@@ -523,8 +523,8 @@ The defense differs by platform:
   PID and host, and ``pid`` still returns the recorded PID. The directory counts as private when you or root own it
   and neither its group nor others can write it, the same owner and mode bit check as for ``on_acquired`` above. Only
   the lock's own directory is checked, not its ancestors. A group-writable directory counts as shared even when its
-  group holds only you, which is every directory you create under a ``umask`` of ``002``. Windows grants directory
-  access through ACLs, so there both keep naming the recorded holder.
+  group holds only you, such as a directory created with the default mode under a ``umask`` of ``002``. Windows grants
+  directory access through ACLs, so there both keep naming the recorded holder.
 - :class:`StrictSoftFileLock <filelock.StrictSoftFileLock>` opens ``<path>.filelock`` with ``O_NOFOLLOW`` and reaches
   ``claims`` relative to that descriptor on platforms that support ``dir_fd``. A symlink swapped in for either
   directory after the check cannot redirect where claims are created, listed or removed. Outside Windows, it checks
