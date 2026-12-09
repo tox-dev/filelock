@@ -107,6 +107,31 @@ def test_strict_soft_windows_failed_private_cleanup_reports_both_errors(tmp_path
 
 
 @WINDOWS_ONLY  # pragma: win32 cover
+def test_strict_soft_windows_legacy_private_cleanup_failure_reports_both_errors(
+    tmp_path: Path, mocker: MockerFixture
+) -> None:
+    assert sys.platform == "win32"
+    from filelock._soft._strict import _windows as strict_windows
+
+    public = tmp_path / "public"
+    public.write_bytes(b"peer")
+    private_names = (str(tmp_path / f"private-{index}") for index in range(2))
+    mock_legacy_volume(mocker, "private-cleanup")
+    descriptors: dict[str, int] = {}
+
+    with pytest.raises(ExceptionGroup, match="strict publication cleanup failed") as caught:
+        strict_windows.publish_deletable_claim(
+            functools.partial(next, private_names), str(public), b"owner", descriptors
+        )
+    os.close(descriptors.pop(str(public)))
+
+    publication, cleanup = caught.value.exceptions
+    assert isinstance(publication, FileExistsError)
+    assert isinstance(cleanup, OSError)
+    assert (cleanup.strerror, public.read_bytes()) == ("private-cleanup", b"peer")
+
+
+@WINDOWS_ONLY  # pragma: win32 cover
 @pytest.mark.parametrize(
     ("prepare", "error_type", "message"),
     [
