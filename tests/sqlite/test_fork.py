@@ -84,12 +84,15 @@ def test_read_write_lock_idle_fork_handles_fresh_child_lock(tmp_path: Path) -> N
         from __future__ import annotations
 
         import os
+        import shutil
         import sys
+        from pathlib import Path
 
         from filelock import ReadWriteLock
 
-        lock_path = sys.argv[1]
+        lock_path = Path(sys.argv[1])
         inherited_lock = ReadWriteLock(lock_path, is_singleton=False)
+        shutil.rmtree(lock_path.parent)
         child_pid = os.fork()
         if child_pid == 0:
             try:
@@ -98,6 +101,7 @@ def test_read_write_lock_idle_fork_handles_fresh_child_lock(tmp_path: Path) -> N
                 assert "was invalidated by fork()" in str(error)
             else:
                 raise AssertionError("inherited idle lock acquired")
+            assert not lock_path.parent.exists()
             if sys.implementation.name == "pypy":
                 try:
                     ReadWriteLock(lock_path, is_singleton=False)
@@ -114,7 +118,7 @@ def test_read_write_lock_idle_fork_handles_fresh_child_lock(tmp_path: Path) -> N
         _, status = os.waitpid(child_pid, 0)
         assert os.waitstatus_to_exitcode(status) == 0
         """),
-        [str(tmp_path / "idle-fork.db")],
+        [str(tmp_path / "nested" / "idle-fork.db")],
         timeout=10,
     )
 
