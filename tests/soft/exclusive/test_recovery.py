@@ -113,6 +113,20 @@ def test_timeout_escapes_a_holder_hostname_outside_the_grammar(
     assert f"held by pid {DEAD_PID} on other?1b[2K?1b[1A?7fhost, which this host cannot" in str(caught.value)
 
 
+@pytest.mark.requires_hard_links
+@pytest.mark.parametrize(
+    "lock_type", [pytest.param(SoftFileLock, id="soft"), pytest.param(MarkerSoftFileLock, id="marker")]
+)
+def test_timeout_leaves_out_a_hard_linked_marker(
+    tmp_path: Path, lock_path: Path, lock_type: type[SoftFileLock]
+) -> None:
+    (private := tmp_path / "private.dat").write_text("123456\nSECRET\n", encoding="ascii")
+    lock_path.hardlink_to(private)
+    with pytest.raises(Timeout) as caught:
+        lock_type(lock_path, timeout=0).acquire()
+    assert str(caught.value) == f"The file lock '{lock_path}' could not be acquired."
+
+
 def test_timeout_leaves_out_a_holder_on_this_host(lock_path: Path) -> None:
     with SoftFileLock(lock_path), pytest.raises(Timeout) as caught:
         SoftFileLock(lock_path, timeout=0).acquire()

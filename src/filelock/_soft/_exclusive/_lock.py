@@ -45,7 +45,11 @@ class SoftFileLock(MarkerRecovery):
     def _unprobeable_holder(self) -> str | None:
         # This host cannot prove such a holder dead, so whoever decides whether it is gone needs its name.
         with suppress(OSError, ValueError):
-            if (content := read_lock_file(self._lock_path)[0]) == RECORDLESS_MARKER:
+            content, marker = read_lock_file(self._lock_path)
+            # Another account may have linked one of the caller's files here, so its content stays out of the message.
+            if marker.st_nlink > 1:
+                return None
+            if content == RECORDLESS_MARKER:
                 return "an owner that recorded no PID (a filelock release before 3.22, or one still writing its record)"
             if (holder := self._recorded_holder(content)) and holder[1] != host_name():
                 return f"pid {holder[0]} on {describe_host_name(holder[1])}"

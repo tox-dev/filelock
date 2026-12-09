@@ -304,6 +304,17 @@ def test_strict_soft_lock_path_occupant_escapes_a_hostname_outside_the_grammar(t
     assert occupant == f"a soft-lock marker held by pid {os.getpid()} on other?1b[2K?1b[1A?7fhost"
 
 
+def test_strict_soft_hard_linked_lock_path_hides_its_content(tmp_path: Path) -> None:
+    (private := tmp_path / "private.dat").write_text("123456\nSECRET\n", encoding="ascii")
+    (lock_path := tmp_path / "resource.lock").hardlink_to(private)
+    lock = StrictSoftFileLock(lock_path, timeout=0)
+    found = "a file with another name, which it does not read as a marker"
+
+    with pytest.raises(SoftFileLockProtocolError, match=f"found {found}$"):
+        lock.acquire()
+    assert lock.lock_path_occupant == found
+
+
 def test_strict_soft_lock_path_occupant_is_none_for_the_sentinel(tmp_path: Path) -> None:
     lock = StrictSoftFileLock(tmp_path / "resource.lock")
     before = lock.lock_path_occupant
