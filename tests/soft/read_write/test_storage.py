@@ -308,17 +308,18 @@ def test_prepare_checks_the_directories_once_unless_forced(tmp_path: Path, mocke
 
 def test_prepare_skips_a_record_removed_during_the_check(tmp_path: Path, mocker: MockerFixture) -> None:
     # A peer can compact a record between the listing and the read.
-    (root := tmp_path / "x.lock.rw" / "gen").mkdir(parents=True)
-    (root / f"{1:020d}").write_bytes(b"compacted")
-    read = OsFiles.read
+    (generations := tmp_path / "x.lock.rw" / "gen").mkdir(parents=True)
+    (generations / f"{1:020d}").write_bytes(b"compacted")
+    real_open = os.open
 
-    def compacted_first(files: OsFiles, path: str) -> bytes | None:
-        Path(path).unlink(missing_ok=True)
-        return read(files, path)
+    def compacted_first(path: str, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
+        if path.endswith(f"{1:020d}"):
+            os.unlink(path, dir_fd=dir_fd)
+        return real_open(path, flags, mode, dir_fd=dir_fd)
 
-    mocker.patch.object(OsFiles, "read", autospec=True, side_effect=compacted_first)
-    OsFiles(str(tmp_path / "x.lock")).prepare(str(root.parent))
-    assert sorted(path.name for path in root.parent.iterdir()) == ["gen", "holders"]
+    mocker.patch.object(storage_mod.os, "open", autospec=True, side_effect=compacted_first)
+    OsFiles(str(tmp_path / "x.lock")).prepare(str(generations.parent))
+    assert sorted(path.name for path in generations.parent.iterdir()) == ["gen", "holders"]
 
 
 def test_prepare_creates_missing_parents(tmp_path: Path) -> None:

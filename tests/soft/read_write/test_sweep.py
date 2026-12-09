@@ -14,7 +14,7 @@ from filelock._soft._read_write import _generations as protocol_mod
 from filelock._soft._read_write import _storage as storage_mod
 from filelock._soft._read_write._generations import GenerationLog, Snapshot
 from filelock._soft._read_write._participant import Participant
-from filelock._soft._read_write._storage import OsFiles, TreeReplacedError
+from filelock._soft._read_write._storage import OsFiles, TreeReplacedError, holder_header
 from filelock._soft._read_write._sweep import Ledger
 
 from .conftest import FIRST, SECOND, make_participant
@@ -153,6 +153,32 @@ def test_heartbeat_ignores_a_sweep_error_after_generation_list_overflow(
     mocker.patch.object(OsFiles, "listdir", autospec=True, side_effect=[files.listdir(str(Path(root, "gen"))), error])
     assert reader.heartbeat() == ("ok", None)
     assert holder.read_bytes() != record
+
+
+@pytest.mark.requires_hard_links
+@pytest.mark.parametrize(
+    ("entry", "data", "kept"),
+    [
+        pytest.param(f"holders/{FIRST}", b"", False, id="empty-holder"),
+        pytest.param(f"holders/{FIRST}", holder_header(FIRST)[:20], False, id="partial-holder"),
+        pytest.param(f"holders/{FIRST}", b"victim", True, id="foreign-holder"),
+        pytest.param(f"gen/.commit-{FIRST}", b"victim", False, id="temporary"),
+        pytest.param("gen/.commit-victim", b"victim", True, id="foreign-temporary"),
+    ],
+)
+def test_sweep_removes_only_stale_files_the_lock_writes(
+    lock_file: str, files: OsFiles, root: str, entry: str, data: bytes, *, kept: bool
+) -> None:
+    # A directory renamed into place can hold files named like the lock's own.
+    clock = [0.0]
+    reader = make_participant(files, lock_file, "read", stale_threshold=10, clock=lambda: clock[0])
+    reader.publish()
+    assert reader.advance()
+    (path := Path(root, entry)).write_bytes(data)
+    clock[0] = 5.0
+    assert reader.heartbeat() == ("ok", None)
+    clock[0] = 20.0
+    assert (reader.heartbeat(), path.exists()) == (("ok", None), kept)
 
 
 def test_overfull_generation_sweep_forgets_missing_temporary_files(

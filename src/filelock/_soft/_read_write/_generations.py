@@ -29,6 +29,7 @@ from ._storage import (
     PROTOCOL,
     TEMPORARY_PREFIX,
     RecordFiles,
+    is_epoch,
     is_generation_name,
     is_token,
     new_token,
@@ -72,18 +73,13 @@ class GenerationLog:
         return found if found.generation > newest or not named else None
 
     def _incarnation(self) -> bytes | None:
-        if (epoch := self._files.read(self._epoch_path)) is None:
-            # The tree may have been replaced since this lock last prepared it.
-            self._files.refuse_foreign_tree(str(self._directory.parent))
-            # Exclusive creation works without hard links. A partial epoch forces the next commit to retry.
+        # A directory renamed into place has no epoch of its own. Exclusive creation works without hard links.
+        if (epoch := self._files.read(self._epoch_path)) is None or (epoch != self._epoch and not is_epoch(epoch)):
             try:
-                self._files.create(self._epoch_path, f"{new_token()}\n".encode("ascii"), durable=True)
-            except FileExistsError:
-                pass
+                return self._files.adopt(str(self._directory.parent), f"{new_token()}\n".encode("ascii"))
             except FileNotFoundError:
                 # A participant recreates a missing directory before publication.
                 return None
-            epoch = self._files.read(self._epoch_path)
         return epoch
 
     def _list(self) -> list[int]:
@@ -127,7 +123,7 @@ class GenerationLog:
 
     def _valid_epoch(self) -> bytes | None:
         epoch = self._epoch
-        return epoch if epoch is not None and is_token(epoch.decode("ascii", "replace").removesuffix("\n")) else None
+        return epoch if epoch is not None and is_epoch(epoch) else None
 
     def _read(self, generation: int) -> Snapshot | None:
         if (data := self._files.read(self._path(generation))) is None:

@@ -126,10 +126,10 @@ def test_heartbeat_with_a_symlink_refused_by_platform_errno_is_lost(  # pragma: 
 def test_heartbeat_leaves_a_file_linked_over_the_holder_record_alone(lock_file: str, files: OsFiles, root: str) -> None:
     writer = make_participant(files, lock_file, "write")
     writer.publish()
-    assert writer.advance()
     (private := Path(f"{lock_file}.private")).write_bytes(b"private")
     os.link(private, linked := Path(root, "holders", "linked"))
     linked.replace(Path(root, "holders", writer.token))
+    assert writer.advance()
 
     assert (writer.heartbeat(), private.read_bytes()) == (("lost", None), b"private")
 

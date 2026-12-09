@@ -1216,11 +1216,16 @@ filesystem that delays a rewrite's visibility past ``stale_threshold`` can also 
 active.
 
 Where the parent has no sticky bit, another account can also rename a directory of the lock's own account to
-``<path>.rw``. Acquisition raises :class:`SoftFileLockProtocolError <filelock.SoftFileLockProtocolError>` when that tree
-holds a name the protocol does not use, before it removes anything there. While ``gen`` has no ``epoch``, which is also
-how releases before 4.1 left it, every generation record, ``HEAD`` and holder record must start with the protocol
-header. Rename such a directory back instead of deleting it. An empty directory, or one whose ``gen`` already holds an
-``epoch`` beside only protocol names, looks like lock state and is used.
+``<path>.rw``. While ``gen`` holds no well-formed ``epoch``, which is also how releases before 4.1 left it, every
+generation record and ``HEAD`` there must start with the protocol header. Otherwise acquisition raises
+:class:`SoftFileLockProtocolError <filelock.SoftFileLockProtocolError>` before it writes an ``epoch`` or removes
+anything. Rename such a directory back instead of deleting it.
+
+The check and the ``epoch`` it writes use one open descriptor of ``gen``, so a directory renamed into place between them
+does not receive the ``epoch``. Without ``dir_fd`` support only Windows directory pins hold ``gen`` in place, and
+elsewhere that window stays open. Names the lock never writes are ignored, and holder records and temporary files are
+removed only when their name and contents match what the lock writes. An empty directory, or one whose ``gen`` already
+holds a well-formed ``epoch``, looks like lock state and is used.
 
 ****************************
  File permissions and mode

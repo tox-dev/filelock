@@ -36,7 +36,7 @@ from filelock._identity import host_name
 from filelock._soft import link_no_follow, pin_directories, raise_if_hard_links_unsupported
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Generator
 
 PROTOCOL: Final[str] = "filelock-rw/1"
 GENERATIONS_DIRECTORY: Final[str] = "gen"
@@ -60,6 +60,8 @@ _SUPPORTS_DIR_FD: Final[bool] = (
 )
 # Windows text mode would rewrite protocol newlines.
 _O_BINARY: Final[int] = getattr(os, "O_BINARY", 0)
+# A FIFO can block the initial open before fstat checks its type.
+_O_READ: Final[int] = os.O_RDONLY | _O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | _O_BINARY
 # NFS can return ESTALE after a peer unlinks an entry.
 _MISSING_ERRNOS: Final[frozenset[int]] = frozenset({ENOENT, ESTALE})
 
@@ -90,7 +92,7 @@ class RecordFiles(Protocol):
     def prepare(self, root: str, *, force: bool = False) -> None: ...
 
     @abstractmethod
-    def refuse_foreign_tree(self, root: str) -> None: ...
+    def adopt(self, root: str, epoch: bytes) -> bytes | None: ...
 
 
 class OsFiles(RecordFiles):
@@ -100,21 +102,33 @@ class OsFiles(RecordFiles):
         self._prepared = False
 
     @override
-    def create(self, path: str, data: bytes, *, durable: bool = False) -> tuple[int, int]:
-        with self._relative(path) as (name, dir_fd):
-            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW | _O_BINARY, 0o600, dir_fd=dir_fd)
+    def read(self, path: str) -> bytes | None:
+        if (fd := self._open(path, _O_READ)) is None:
+            return None
+        return self._read_and_close(fd, MAX_RECORD_SIZE + 1)
+
+    def _open(self, path: str, flags: int) -> int | None:
+        # Windows can report a sharing violation while a record is being deleted.
+        deadline: float | None = None
+        while True:
+            if isinstance(opened := self._attempt_open(path, flags), int):
+                return opened
+            if opened.errno in _MISSING_ERRNOS:
+                return None
+            if not isinstance(opened, PermissionError) or sys.platform != "win32":
+                raise opened
+            if deadline is None:  # pragma: win32 cover
+                deadline = time.monotonic() + 0.5
+            elif time.monotonic() >= deadline:  # pragma: win32 cover
+                return None
+            time.sleep(0.002)  # pragma: win32 cover
+
+    def _attempt_open(self, path: str, flags: int) -> int | OSError:
         try:
-            write_all(fd, data)
-            if durable:
-                os.fsync(fd)
-            created = os.fstat(fd)
-        except BaseException:
-            os.close(fd)
-            # Only this call owns the temporary name.
-            self.unlink(path)
-            raise
-        os.close(fd)
-        return created.st_dev, created.st_ino
+            with self._relative(path) as (name, dir_fd):
+                return os.open(name, flags, dir_fd=dir_fd)
+        except OSError as error:
+            return error
 
     @contextmanager
     def _relative(self, path: str, depth: int = 2) -> Generator[tuple[str, int | None]]:
@@ -168,6 +182,42 @@ class OsFiles(RecordFiles):
         found = os.fstat(fd)
         parent = os.fstat(parent_fd) if parent_fd is not None else Path(path).parent.stat()
         _raise_if_untrusted_directory(path, found, parent, self._lock_parent.stat(), fd=fd)
+
+    @staticmethod
+    def _read_and_close(fd: int, size: int) -> bytes:
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return b""
+            chunks: list[bytes] = []
+            remaining = size
+            while remaining > 0 and (chunk := os.read(fd, remaining)):
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            return b"".join(chunks)
+        finally:
+            os.close(fd)
+
+    @override
+    def create(self, path: str, data: bytes, *, durable: bool = False) -> tuple[int, int]:
+        with self._relative(path) as (name, dir_fd):
+            return self._create_new(name, dir_fd, data, durable=durable)
+
+    @staticmethod
+    def _create_new(name: str, dir_fd: int | None, data: bytes, *, durable: bool) -> tuple[int, int]:
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW | _O_BINARY, 0o600, dir_fd=dir_fd)
+        try:
+            write_all(fd, data)
+            if durable:
+                os.fsync(fd)
+            created = os.fstat(fd)
+        except BaseException:
+            os.close(fd)
+            # Only this call owns the new name. Windows may refuse the removal while a reader has it open.
+            with suppress(FileNotFoundError, PermissionError):
+                os.unlink(name, dir_fd=dir_fd)
+            raise
+        os.close(fd)
+        return created.st_dev, created.st_ino
 
     @override
     def unlink(self, path: str, *, witnesses: tuple[str, ...] = ()) -> None:
@@ -249,35 +299,23 @@ class OsFiles(RecordFiles):
             os.close(fd)
         return True
 
-    def _open(self, path: str, flags: int) -> int | None:
-        # Windows can report a sharing violation while a record is being deleted.
-        deadline: float | None = None
-        while True:
-            if isinstance(opened := self._attempt_open(path, flags), int):
-                return opened
-            if opened.errno in _MISSING_ERRNOS:
-                return None
-            if not isinstance(opened, PermissionError) or sys.platform != "win32":
-                raise opened
-            if deadline is None:  # pragma: win32 cover
-                deadline = time.monotonic() + 0.5
-            elif time.monotonic() >= deadline:  # pragma: win32 cover
-                return None
-            time.sleep(0.002)  # pragma: win32 cover
-
-    def _attempt_open(self, path: str, flags: int) -> int | OSError:
+    @override
+    def listdir(self, path: str) -> list[str]:
         try:
-            with self._relative(path) as (name, dir_fd):
-                return os.open(name, flags, dir_fd=dir_fd)
-        except OSError as error:
-            return error
+            with self._directory(path) as dir_fd, os.scandir(path if dir_fd is None else dir_fd) as entries:
+                return [entry.name for entry in islice(entries, MAX_LISTED_NAMES + 1)]
+        except FileNotFoundError:
+            return []
 
     @override
     def prepare(self, root: str, *, force: bool = False) -> None:
         if self._prepared and not force:
             return
         ensure_directory_exists(root)
-        self.refuse_foreign_tree(root)
+        # Refuse before creating anything inside a directory someone renamed into place.
+        generations = str(Path(root, GENERATIONS_DIRECTORY))
+        with suppress(FileNotFoundError), self._directory(generations) as dir_fd:
+            self._refuse_unproven_records(generations, dir_fd)
         for directory, depth in (
             (Path(root), 0),
             (Path(root, GENERATIONS_DIRECTORY), 1),
@@ -290,80 +328,48 @@ class OsFiles(RecordFiles):
                 pass
         self._prepared = True
 
-    @override
-    def refuse_foreign_tree(self, root: str) -> None:
-        # Under a parent without the sticky bit, another account can rename a directory of this account into place.
-        refused = [
-            Path(root, name) for name in self._names(root, 1) if name not in {GENERATIONS_DIRECTORY, HOLDERS_DIRECTORY}
-        ]
-        generations = self.listdir(str(Path(root, GENERATIONS_DIRECTORY)))
-        # Releases before 4.1 wrote no epoch, and a peer can publish into a recreated log before writing one.
-        verify = EPOCH_RECORD not in generations
-        refused.extend(
-            path
-            for name in generations
-            if not self._is_generation_entry(path := Path(root, GENERATIONS_DIRECTORY, name), verify=verify)
-        )
-        refused.extend(
-            path
-            for name in self.listdir(str(Path(root, HOLDERS_DIRECTORY)))
-            if not self._is_holder_entry(path := Path(root, HOLDERS_DIRECTORY, name), verify=verify)
-        )
-        if refused:
-            msg = f"{refused[0]} was not written by this lock; refusing to use {root}"
-            raise SoftFileLockProtocolError(self._lock_file, None, msg)
+    def _refuse_unproven_records(self, generations: str, dir_fd: int | None) -> None:
+        # Releases before 4.1 wrote no epoch, and a crash can leave a partial one. Their records still carry the header.
+        if is_epoch(self._leading_bytes(generations, dir_fd, EPOCH_RECORD, _TOKEN_HEX_LENGTH + 1) or b""):
+            return
+        header = f"{PROTOCOL}\n".encode("ascii")
+        with os.scandir(generations if dir_fd is None else dir_fd) as entries:
+            for entry in islice(entries, MAX_LISTED_NAMES + 1):
+                if entry.name == HEAD_RECORD:
+                    # HEAD puts the epoch line before the record.
+                    data = self._leading_bytes(generations, dir_fd, entry.name, _TOKEN_HEX_LENGTH + 1 + len(header))
+                    written = data is None or data.partition(b"\n")[2].startswith(header)
+                else:
+                    written = not is_generation_name(entry.name) or (
+                        (data := self._leading_bytes(generations, dir_fd, entry.name, len(header))) is None
+                        or data == header
+                    )
+                if not written:
+                    path = Path(generations, entry.name)
+                    msg = f"{path} was not written by this lock; refusing to use {path.parent.parent}"
+                    raise SoftFileLockProtocolError(self._lock_file, None, msg)
 
-    def _names(self, path: str, depth: int) -> list[str]:
+    @classmethod
+    def _leading_bytes(cls, directory: str, dir_fd: int | None, name: str, size: int) -> bytes | None:
         try:
-            with self._directory(path, depth) as dir_fd, os.scandir(path if dir_fd is None else dir_fd) as entries:
-                return [entry.name for entry in islice(entries, MAX_LISTED_NAMES + 1)]
-        except FileNotFoundError:
-            return []
+            fd = os.open(name if dir_fd is not None else str(Path(directory, name)), _O_READ, dir_fd=dir_fd)
+        except OSError as error:
+            if error.errno in _MISSING_ERRNOS:
+                return None
+            raise
+        return cls._read_and_close(fd, size)
 
     @override
-    def listdir(self, path: str) -> list[str]:
-        return self._names(path, 2)
-
-    def _is_generation_entry(self, path: Path, *, verify: bool) -> bool:
-        if path.name == EPOCH_RECORD or path.name.startswith(TEMPORARY_PREFIX) or _is_nfs_placeholder(path.name):
-            return True
-        record_header = f"{PROTOCOL}\n".encode("ascii")
-        if path.name == HEAD_RECORD:
-            # HEAD puts the epoch line before the record.
-            return not verify or self._holds(path, lambda data: data.partition(b"\n")[2].startswith(record_header))
-        return is_generation_name(path.name) and (
-            not verify or self._holds(path, lambda data: data.startswith(record_header))
-        )
-
-    def _holds(self, path: Path, written_by_lock: Callable[[bytes], bool]) -> bool:
-        # A peer can remove a record between the listing and the read.
-        return (data := self.read(str(path))) is None or written_by_lock(data)
-
-    @override
-    def read(self, path: str) -> bytes | None:
-        # A FIFO can block the initial open before fstat checks its type.
-        if (fd := self._open(path, os.O_RDONLY | _O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | _O_BINARY)) is None:
-            return None
-        try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                return b""
-            chunks: list[bytes] = []
-            remaining = MAX_RECORD_SIZE + 1
-            while remaining > 0 and (chunk := os.read(fd, remaining)):
-                chunks.append(chunk)
-                remaining -= len(chunk)
-            return b"".join(chunks)
-        finally:
-            os.close(fd)
-
-    def _is_holder_entry(self, path: Path, *, verify: bool) -> bool:
-        if _is_nfs_placeholder(path.name):
-            return True
-        if not is_token(path.name):
-            return False
-        # A crash during creation leaves a prefix of the record.
-        header = holder_header(path.name)
-        return not verify or self._holds(path, lambda data: data.startswith(header) or header.startswith(data))
+    def adopt(self, root: str, epoch: bytes) -> bytes | None:
+        # Checking and creating through one descriptor keeps a directory renamed into place in between from getting
+        # an epoch, which would let compaction remove its files. Without descriptors, only Windows pins block a rename.
+        generations = str(Path(root, GENERATIONS_DIRECTORY))
+        with self._directory(generations) as dir_fd:
+            self._refuse_unproven_records(generations, dir_fd)
+            name = EPOCH_RECORD if dir_fd is not None else str(Path(generations, EPOCH_RECORD))
+            with suppress(FileExistsError):
+                self._create_new(name, dir_fd, epoch, durable=True)
+            return self._leading_bytes(generations, dir_fd, EPOCH_RECORD, MAX_RECORD_SIZE + 1)
 
 
 class TreeReplacedError(RuntimeError):
@@ -393,9 +399,12 @@ def _identity(path: str, dir_fd: int | None) -> tuple[int, int] | None:
     return st.st_dev, st.st_ino
 
 
-def _is_nfs_placeholder(name: str) -> bool:
-    # NFS renames a removed file that is still open to .nfs<hex> until the last descriptor closes.
-    return name.startswith(".nfs") and len(name) > len(".nfs") and all(c in "0123456789abcdef" for c in name[4:])
+def is_epoch(data: bytes) -> bool:
+    return is_token(data.decode("ascii", "replace").removesuffix("\n"))
+
+
+def is_token(value: str) -> bool:
+    return len(value) == _TOKEN_HEX_LENGTH and all(character in "0123456789abcdef" for character in value)
 
 
 def is_generation_name(name: str) -> bool:
@@ -403,19 +412,15 @@ def is_generation_name(name: str) -> bool:
     return len(name) == GENERATION_DIGITS and name.isascii() and name.isdigit()
 
 
-def is_token(value: str) -> bool:
-    return len(value) == _TOKEN_HEX_LENGTH and all(character in "0123456789abcdef" for character in value)
-
-
-def holder_header(token: str) -> bytes:
-    return f"{PROTOCOL}\ntoken={token}\n".encode("ascii")
-
-
 def encode_holder(token: str, nonce: str, lease: float) -> bytes:
     # A peer with a shorter lease must still respect the writer's refresh interval.
     return holder_header(token) + (
         f"pid={os.getpid()}\nhost={host_name()}\nlease={float(lease)!r}\nnonce={nonce}\n"
     ).encode("ascii")
+
+
+def holder_header(token: str) -> bytes:
+    return f"{PROTOCOL}\ntoken={token}\n".encode("ascii")
 
 
 def holder_lease(record: bytes | None) -> float | None:
@@ -451,6 +456,7 @@ __all__ = [
     "encode_holder",
     "holder_header",
     "holder_lease",
+    "is_epoch",
     "is_generation_name",
     "is_token",
     "new_token",

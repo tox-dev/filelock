@@ -316,8 +316,11 @@ class _MemoryFiles(RecordFiles):
         self._scheduler.yield_turn()
 
     @override
-    def refuse_foreign_tree(self, root: str) -> None:  # ruff:ignore[unused-method-argument]  # only this model writes here
+    def adopt(self, root: str, epoch: bytes) -> bytes | None:
         self._scheduler.yield_turn()
+        adopted = self.files.setdefault(_key(str(Path(root, "gen", "epoch"))), epoch)
+        self._record()
+        return adopted
 
 
 def _key(path: str) -> str:

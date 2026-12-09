@@ -150,7 +150,6 @@ def test_malformed_generation_raises(lock_file: str, files: OsFiles, root: str) 
 
 def test_non_ascii_digit_generation_name_is_ignored(lock_file: str, files: OsFiles, root: str) -> None:
     files.prepare(root)
-    GenerationLog(files, lock_file, root).latest()
     Path(root, "gen", f"{1:020d}").write_bytes(Snapshot(generation=1, writer=FIRST, readers=frozenset()).encode())
     Path(root, "gen", "²" * 20).write_bytes(b"not a generation")
     assert GenerationLog(files, lock_file, root).latest() == Snapshot(generation=1, writer=FIRST, readers=frozenset())
@@ -189,7 +188,6 @@ def test_a_listing_naming_only_compacted_generations_fails_closed(
 ) -> None:
     # Treating a stale listing as empty would fork the generation sequence.
     files.prepare(root)
-    GenerationLog(files, lock_file, root).latest()
     mocker.patch.object(OsFiles, "listdir", return_value=[f"{generation:020d}" for generation in (4, 5)], autospec=True)
     with pytest.raises(SoftFileLockProtocolError, match="names no readable snapshot"):
         GenerationLog(files, lock_file, root).latest()
