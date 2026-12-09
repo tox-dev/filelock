@@ -108,6 +108,7 @@ def inspect_lock_path(path: Path) -> _LockPathInspection:
         return _LockPathInspection(None, "damaged", _NODE_DESCRIPTIONS.get(stat.S_IFMT(mode), "a special file"))
     try:
         fd, record = open_record((os.fspath(path.parent), None), path.name, CLAIM_RECORD_LIMIT)
+        linked = _has_another_link(fd, record)
     except FileNotFoundError:
         raise
     except BlockingIOError as error:
@@ -119,10 +120,7 @@ def inspect_lock_path(path: Path) -> _LockPathInspection:
         return _LockPathInspection(None, "damaged", f"a file it cannot read ({error.strerror or error})")
     if record == _LEGACY_SENTINEL:
         return _LockPathInspection(fd, "sentinel", "the strict sentinel")
-    try:
-        linked = os.fstat(fd).st_nlink > 1
-    finally:
-        os.close(fd)
+    os.close(fd)
     return _LockPathInspection(None, *_describe_soft_marker(record.decode("utf-8", errors="replace"), linked=linked))
 
 
@@ -130,6 +128,15 @@ class _LockPathInspection(NamedTuple):
     fd: int | None
     state: _OccupantState
     occupant: str
+
+
+def _has_another_link(fd: int, record: bytes) -> bool:
+    try:
+        # The sentinel is published through a hard link, so only a soft marker's second name is suspect.
+        return record != _LEGACY_SENTINEL and os.fstat(fd).st_nlink > 1
+    except OSError:
+        os.close(fd)
+        raise
 
 
 def _describe_soft_marker(content: str, *, linked: bool) -> tuple[_OccupantState, str]:

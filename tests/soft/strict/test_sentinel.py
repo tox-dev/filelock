@@ -6,7 +6,7 @@ import signal
 import subprocess  # ruff:ignore[suspicious-subprocess-import]  # a finished child yields a PID that no longer runs
 import sys
 import time
-from errno import EACCES, EEXIST, EIO, ENOENT, EWOULDBLOCK
+from errno import EACCES, EEXIST, EIO, ENOENT, ESTALE, EWOULDBLOCK
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -313,6 +313,31 @@ def test_strict_soft_hard_linked_lock_path_hides_its_content(tmp_path: Path) -> 
     with pytest.raises(SoftFileLockProtocolError, match=f"found {found}$"):
         lock.acquire()
     assert lock.lock_path_occupant == found
+
+
+def test_strict_soft_lock_path_going_stale_after_its_read_is_unreadable(tmp_path: Path, mocker: MockerFixture) -> None:
+    lock_path = tmp_path / "resource.lock"
+    lock_path.write_text(f"{os.getpid()}\n{host_name()}\n", encoding="ascii")
+    real_fstat = os.fstat
+    stale: list[int] = []
+
+    def stale_after_read(fd: int) -> os.stat_result:
+        # A holder on another NFS client removed its marker between the read and the link count check.
+        if os.path.samestat(real_fstat(fd), lock_path.stat()) and os.lseek(fd, 0, os.SEEK_CUR):
+            stale.append(fd)
+            raise OSError(ESTALE, os.strerror(ESTALE))
+        return real_fstat(fd)
+
+    mocker.patch("os.fstat", autospec=True, side_effect=stale_after_read)
+    close = mocker.spy(os, "close")
+    lock = StrictSoftFileLock(lock_path, timeout=0)
+    found = f"a file it cannot read ({os.strerror(ESTALE)})"
+
+    with pytest.raises(SoftFileLockProtocolError, match=re.escape(f"found {found}")):
+        lock.acquire()
+    occupant = lock.lock_path_occupant
+    closed = {call.args[0] for call in close.call_args_list}
+    assert (occupant, bool(stale), set(stale) - closed) == (found, True, set())
 
 
 def test_strict_soft_lock_path_occupant_is_none_for_the_sentinel(tmp_path: Path) -> None:
