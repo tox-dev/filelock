@@ -134,23 +134,30 @@ class MarkerRecovery(MarkerPublication):
     def _stranded_candidates(self, breaker_pid: int) -> list[tuple[str, bool]] | None:  # pragma: win32 no cover
         directory, name = os.path.split(self._lock_path)
         prefix = f"{name}."
+        host: Final[str] = host_name()
         candidates: list[tuple[str, bool]] = []
+        # Each dead breaker or recoverer strands one name. Probing many planted names would stall every poll.
+        stranded_limit: Final[int] = 64
         with os.scandir(directory or os.curdir) as entries:
             for entry in entries:
-                if not entry.name.startswith(prefix) or not entry.is_file(follow_symlinks=False):
+                if (
+                    not entry.name.startswith(prefix)
+                    or not entry.is_file(follow_symlinks=False)
+                    or (found := _RECOVERY_NAME.fullmatch(entry.name, len(prefix))) is None
+                ):
                     continue
-                if (found := _RECOVERY_NAME.fullmatch(entry.name, len(prefix))) is None:
-                    continue
+                if len(candidates) == stranded_limit:
+                    return None
                 path = str(Path(directory) / entry.name)
                 if found["operation"] == "break" and found["pid"] == str(breaker_pid):
                     # The PID may now belong to another live breaker.
-                    if 1 <= breaker_pid <= 2**31 - 1 and not owner_is_stale(breaker_pid, host_name(), None):
+                    if 1 <= breaker_pid <= 2**31 - 1 and not owner_is_stale(breaker_pid, host, None):
                         return None
                     candidates.append((path, False))
                 elif found["operation"] == "restore" and 1 <= (recoverer := int(found["pid"])) <= 2**31 - 1:
                     # Reject out-of-range PIDs before passing them to the OS.
                     ours = recoverer == os.getpid()
-                    if not (ours or owner_is_stale(recoverer, host_name(), None)):
+                    if not (ours or owner_is_stale(recoverer, host, None)):
                         return None
                     candidates.append((path, ours))
         return sorted(candidates)

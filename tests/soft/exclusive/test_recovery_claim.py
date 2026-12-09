@@ -405,3 +405,23 @@ def test_stale_break_releases_the_registration_when_recovery_is_interrupted(  # 
         lock_type(lock).acquire(blocking=False)
 
     assert (released, lock.read_text(encoding="utf-8"), sorted(tmp_path.iterdir())) == (True, foreign, [lock])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot exchange two names")
+@STALE_BREAKERS
+@NEEDS_STALE_RECLAIM
+def test_stale_break_probes_a_bounded_number_of_planted_claims(  # pragma: win32 no cover
+    tmp_path: Path, lock_type: type[SoftFileLock], record: str, mocker: MockerFixture
+) -> None:
+    (lock := tmp_path / "test.lock").write_text(record, encoding="utf-8")
+    for token in range(5_000):
+        lock.with_name(f"test.lock.restore.{DEAD_PID}.{token:032x}").touch()
+    probe = mocker.patch("os.kill", side_effect=os.kill, autospec=True)
+    with pytest.raises(Timeout):
+        lock_type(lock).acquire(blocking=False)
+
+    assert (probe.call_count, lock.read_text(encoding="utf-8"), len(list(tmp_path.glob("test.lock.restore.*")))) == (
+        65,
+        record,
+        5_000,
+    )
