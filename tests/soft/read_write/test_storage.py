@@ -57,13 +57,10 @@ def test_open_other_errors_propagate(
 
 @pytest.mark.skipif(not CAPABILITIES["fifo"], reason="needs os.mkfifo")
 def test_read_non_regular_file_is_empty(tmp_path: Path) -> None:  # pragma: needs fifo
-    # Keep the non-regular target inside the prepared protocol tree so read() never walks out to `/`, which can be
-    # sticky and group-writable in isolated build roots.
-    files = OsFiles(str(tmp_path / "x.lock"))
-    files.prepare(root := str(tmp_path / "x.lock.rw"))
+    # read() vets the two directories above its path; for the null device that reaches `/`, which some build roots fail.
     assert sys.platform != "win32"  # skipped there; narrows os.mkfifo for the type checker
-    os.mkfifo(target := Path(root, "holders", "fifo"))
-    assert files.read(str(target)) == b""
+    os.mkfifo(record := tmp_path / "record")
+    assert OsFiles(str(tmp_path / "x.lock")).read(str(record)) == b""
 
 
 @pytest.mark.skipif(CAPABILITIES["fifo"], reason="covered by FIFO test where os.mkfifo is available")
