@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Final, Literal
 
 import pytest
 
-from filelock import AsyncSoftReadWriteLock, Timeout
+from filelock import AsyncSoftReadWriteLock, SoftReadWriteLock, Timeout
 
 from .async_helpers import make_async_lock, members, writer_gets_in
 
@@ -163,6 +163,29 @@ async def test_async_release_force(tmp_path: Path) -> None:
         await lock.acquire_read(timeout=2)
         await lock.release(force=True)
         assert lock.generation is None
+        assert await asyncio.to_thread(writer_gets_in, tmp_path)
+    finally:
+        await lock.close()
+
+
+@pytest.mark.parametrize(
+    "sync_end",
+    [
+        pytest.param(SoftReadWriteLock.close, id="close"),
+        pytest.param(lambda sync: sync.release(force=True), id="release"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_async_forced_release_after_a_sync_end_of_the_shared_singleton_returns(
+    tmp_path: Path, sync_end: Callable[[SoftReadWriteLock], object]
+) -> None:
+    lock: Final[AsyncSoftReadWriteLock] = make_async_lock(tmp_path, is_singleton=True)
+    try:
+        await lock.acquire_read(timeout=2)
+        sync_end(SoftReadWriteLock(lock.lock_file))
+
+        await lock.release(force=True)
+
         assert await asyncio.to_thread(writer_gets_in, tmp_path)
     finally:
         await lock.close()

@@ -72,6 +72,27 @@ async def test_async_release_after_a_sync_forced_release_raises_not_held_by_this
     await lock.close()
 
 
+@pytest.mark.parametrize(
+    "sync_end",
+    [
+        pytest.param(ReadWriteLock.close, id="close"),
+        pytest.param(lambda sync: sync.release(force=True), id="release"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_async_forced_release_after_a_sync_end_of_the_shared_singleton_returns(
+    lock_file: str, sync_end: Callable[[ReadWriteLock], object]
+) -> None:
+    lock: Final[AsyncReadWriteLock] = AsyncReadWriteLock(lock_file)
+    await lock.acquire_read()
+    sync_end(ReadWriteLock(lock_file))
+
+    await lock.release(force=True)
+
+    assert writer_gets_in(lock_file)
+    await lock.close()
+
+
 @pytest.mark.asyncio
 async def test_async_read_after_a_sync_forced_release_takes_the_lock_again(lock_file: str) -> None:
     lock: Final[AsyncReadWriteLock] = AsyncReadWriteLock(lock_file)
