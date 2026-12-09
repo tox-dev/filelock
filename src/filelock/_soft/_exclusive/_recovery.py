@@ -127,16 +127,23 @@ class MarkerRecovery(MarkerPublication):
 
     def _restore_stranded_marker(self, breaker_pid: int, marker: os.stat_result) -> bool:  # pragma: win32 no cover
         # Renaming a stranded record claims its recovery, so concurrent recoverers cannot reverse each other's exchange.
-        if (candidates := self._stranded_candidates(breaker_pid)) is None:
+        if (scan := self._stranded_candidates(breaker_pid)) is None:
             return True
-        return any(self._recover_claimed(path, breaker_pid, marker, adopt=abandoned) for path, abandoned in candidates)
+        candidates, truncated = scan
+        # Unscanned names can belong to a live recoverer, so a truncated scan holds the lock until a later poll.
+        return (
+            any(self._recover_claimed(path, breaker_pid, marker, adopt=abandoned) for path, abandoned in candidates)
+            or truncated
+        )
 
-    def _stranded_candidates(self, breaker_pid: int) -> list[tuple[str, bool]] | None:  # pragma: win32 no cover
+    def _stranded_candidates(
+        self, breaker_pid: int
+    ) -> tuple[list[tuple[str, bool]], bool] | None:  # pragma: win32 no cover
         directory, name = os.path.split(self._lock_path)
         prefix = f"{name}."
         host: Final[str] = host_name()
         candidates: list[tuple[str, bool]] = []
-        # Each dead breaker or recoverer strands one name. Probing many planted names would stall every poll.
+        # Each dead breaker or recoverer strands one name. Probing every planted name would stall each poll.
         stranded_limit: Final[int] = 64
         with os.scandir(directory or os.curdir) as entries:
             for entry in entries:
@@ -147,20 +154,19 @@ class MarkerRecovery(MarkerPublication):
                 ):
                     continue
                 if len(candidates) == stranded_limit:
-                    return None
-                path = str(Path(directory) / entry.name)
+                    return sorted(candidates), True
                 if found["operation"] == "break" and found["pid"] == str(breaker_pid):
                     # The PID may now belong to another live breaker.
                     if 1 <= breaker_pid <= 2**31 - 1 and not owner_is_stale(breaker_pid, host, None):
                         return None
-                    candidates.append((path, False))
+                    candidates.append((str(Path(directory) / entry.name), False))
                 elif found["operation"] == "restore" and 1 <= (recoverer := int(found["pid"])) <= 2**31 - 1:
                     # Reject out-of-range PIDs before passing them to the OS.
                     ours = recoverer == os.getpid()
                     if not (ours or owner_is_stale(recoverer, host, None)):
                         return None
-                    candidates.append((path, ours))
-        return sorted(candidates)
+                    candidates.append((str(Path(directory) / entry.name), ours))
+        return sorted(candidates), False
 
     def _recover_claimed(
         self, path: str, breaker_pid: int, marker: os.stat_result, *, adopt: bool
