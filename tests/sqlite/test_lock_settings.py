@@ -14,7 +14,7 @@ from pathlib import Path
 
 from filelock import ReadWriteLock, SoftReadWriteLock
 from filelock._sqlite import _connection
-from filelock._sqlite._transactions import _timeout_for_sqlite
+from filelock._sqlite._transactions import timeout_for_sqlite
 
 if TYPE_CHECKING:
     from pytest_mock import MockerFixture
@@ -24,24 +24,32 @@ pytestmark: Final[pytest.MarkDecorator] = pytest.mark.usefixtures("clear_sqlite_
 
 
 @pytest.mark.parametrize(
-    ("timeout", "blocking", "already_waited", "milliseconds"),
+    ("timeout", "blocking", "milliseconds"),
     [
-        pytest.param(10.0, False, 0.0, 0, id="nonblocking"),
-        pytest.param(-1.0, True, 0.0, 1_999_999_999, id="infinite"),
-        pytest.param(5.0, True, 2.0, 3_000, id="remaining"),
-        pytest.param(1.0, True, 2.0, 0, id="expired"),
-        pytest.param(0.0, True, 0.0, 0, id="zero"),
-        pytest.param(3_000_000.0, True, 0.0, 1_999_999_999, id="clamped"),
-        pytest.param(sys.float_info.max, True, 0.0, 1_999_999_999, id="clamped-overflow"),
+        pytest.param(10.0, False, 0, id="nonblocking"),
+        pytest.param(-1.0, True, 1_999_999_999, id="infinite"),
+        pytest.param(5.0, True, 5_000, id="finite"),
+        pytest.param(0.0, True, 0, id="zero"),
+        pytest.param(3_000_000.0, True, 1_999_999_999, id="clamped"),
+        pytest.param(sys.float_info.max, True, 1_999_999_999, id="clamped-overflow"),
     ],
 )
-def test_timeout_for_sqlite(timeout: float, blocking: bool, already_waited: float, milliseconds: int) -> None:
-    assert _timeout_for_sqlite(timeout, blocking=blocking, already_waited=already_waited) == milliseconds
+def test_timeout_for_sqlite(timeout: float, blocking: bool, milliseconds: int) -> None:
+    assert timeout_for_sqlite(timeout, blocking=blocking) == milliseconds
 
 
 def test_timeout_for_sqlite_negative_timeout_raises() -> None:
     with pytest.raises(ValueError, match="timeout must be a non-negative number or -1"):
-        _timeout_for_sqlite(-2, blocking=True, already_waited=0.0)
+        timeout_for_sqlite(-2, blocking=True)
+
+
+def test_clamped_timeout_warns_once_per_acquire(lock_file: str, caplog: pytest.LogCaptureFixture) -> None:
+    with ReadWriteLock(lock_file).write_lock(timeout=3_000_000):
+        pass
+
+    assert [record.getMessage() for record in caplog.records] == [
+        "timeout 3000000.0 is too large for SQLite, using 1999999999 ms instead"
+    ]
 
 
 def test_singleton_returns_same_instance(lock_file: str) -> None:

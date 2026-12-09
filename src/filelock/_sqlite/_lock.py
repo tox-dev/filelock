@@ -32,7 +32,7 @@ from filelock._filesystem import ensure_directory_exists
 from ._connection import PROBE_DESCRIPTORS
 from ._fork import CONNECTION_ESCROW, FORKED_DATABASES, GETPID, ReadWriteLockMeta, install_hooks, sqlite_transition
 from ._links import LINK_SWEEPS
-from ._transactions import CANCEL_POLL_INTERVAL, DatabaseTransaction, Operation
+from ._transactions import CANCEL_POLL_INTERVAL, DatabaseTransaction, Operation, timeout_for_sqlite
 
 if TYPE_CHECKING:
     import pathlib
@@ -250,7 +250,12 @@ class ReadWriteLock(
                         timeout,
                         holder,
                         blocking=blocking,
-                        operation=Operation(pid=operation_pid, start_time=start_time, cancel_check=cancel_check),
+                        operation=Operation(
+                            pid=operation_pid,
+                            start_time=start_time,
+                            cancel_check=cancel_check,
+                            budget_ms=timeout_for_sqlite(timeout, blocking=blocking),
+                        ),
                     )
                 finally:
                     self._transaction_lock.release()
@@ -317,7 +322,7 @@ class ReadWriteLock(
         if self._con is not None:
             self._finish_connection()
         try:
-            connection = self._open_for_acquisition(timeout, blocking=blocking, operation=operation)
+            connection = self._open_for_acquisition(operation)
             self._configure_and_begin(connection, mode, timeout, blocking=blocking, operation=operation)
             self._raise_if_process_changed(operation.pid)
         except BaseException as error:
