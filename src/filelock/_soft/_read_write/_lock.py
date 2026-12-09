@@ -62,6 +62,7 @@ from ._sweep import Ledger
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
+    from typing import Self
 
 
 _ALL_INSTANCES: Final[WeakValueDictionary[int, SoftReadWriteLock]] = WeakValueDictionary()
@@ -238,7 +239,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         timeout: float = -1,
         *,
         blocking: bool = True,
-    ) -> SoftReadWriteLock:
+    ) -> Self:
         """
         Return the singleton for *lock_file*.
 
@@ -274,7 +275,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         finally:
             self.release()
 
-    def acquire_read(self, timeout: float | None = None, *, blocking: bool | None = None) -> AcquireReturnProxy:
+    def acquire_read(self, timeout: float | None = None, *, blocking: bool | None = None) -> AcquireReturnProxy[Self]:
         """
         Acquire a shared read lock. Reentry adds one level.
 
@@ -298,7 +299,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         blocking: bool | None,
         holder: int | None = None,
         cancel_check: Callable[[], bool] | None = None,
-    ) -> AcquireReturnProxy:
+    ) -> AcquireReturnProxy[Self]:
         ensure_current_process()
         if self._creator_pid != os.getpid():  # pragma: forked child
             msg = f"SoftReadWriteLock on {self.lock_file} was invalidated by fork(); construct a new instance"
@@ -336,7 +337,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         *,
         blocking: bool,
         cancel_check: Callable[[], bool] | None,
-    ) -> AcquireReturnProxy:
+    ) -> AcquireReturnProxy[Self]:
         with self._locks.internal:
             if (hold := self._hold) is not None:
                 return hold.take_level(self, mode, holder, self._losses.latest)
@@ -431,7 +432,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         finally:
             self.release()
 
-    def acquire_write(self, timeout: float | None = None, *, blocking: bool | None = None) -> AcquireReturnProxy:
+    def acquire_write(self, timeout: float | None = None, *, blocking: bool | None = None) -> AcquireReturnProxy[Self]:
         """
         Acquire a thread-owned write lock. Reentry adds one level.
 

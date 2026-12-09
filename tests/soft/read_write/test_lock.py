@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 from contextlib import closing, nullcontext
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, assert_type
 
 import pytest
 
@@ -146,5 +146,18 @@ def test_lock_file_in_a_missing_directory_is_created(tmp_path: Path) -> None:
     try:
         with lock.write_lock(timeout=1):
             assert (tmp_path / "nested" / "deeper").is_dir()
+    finally:
+        lock.close()
+
+
+def test_acquire_proxy_keeps_lock_type(tmp_path: Path) -> None:
+    lock = make_lock(str(tmp_path / "a.lock"))
+    try:
+        with lock.acquire_read(timeout=1) as locked_read:
+            assert_type(locked_read, SoftReadWriteLock)
+            assert locked_read is lock
+        with lock.acquire_write(timeout=1) as locked_write:
+            assert_type(locked_write, SoftReadWriteLock)
+            assert locked_write is lock
     finally:
         lock.close()

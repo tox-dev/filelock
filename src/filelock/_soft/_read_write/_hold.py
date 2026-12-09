@@ -13,7 +13,7 @@ __lazy_modules__ = ["filelock", "threading", f"{__spec__.parent}._heartbeat"]
 
 import threading
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from filelock import AcquireReturnProxy, LeaseCompromise
 
@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 
     from ._lock import SoftReadWriteLock
     from ._participant import Mode, Participant
+
+_SoftRWT = TypeVar("_SoftRWT", bound="SoftReadWriteLock")
 
 
 @dataclass(slots=True, kw_only=True)
@@ -159,8 +161,8 @@ class Hold:
         return True
 
     def take_level(
-        self, lock: SoftReadWriteLock, mode: Mode, holder: int, compromise: LeaseCompromise | None
-    ) -> AcquireReturnProxy[SoftReadWriteLock]:
+        self, lock: _SoftRWT, mode: Mode, holder: int, compromise: LeaseCompromise | None
+    ) -> AcquireReturnProxy[_SoftRWT]:
         if self.mode != mode:
             opposite = "write" if mode == "read" else "read"
             direction = "downgrade" if mode == "read" else "upgrade"

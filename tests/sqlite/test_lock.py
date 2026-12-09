@@ -8,7 +8,7 @@ from errno import EWOULDBLOCK
 from importlib import import_module
 from multiprocessing import Event, Process, Value
 from textwrap import dedent
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, assert_type
 
 import pytest
 from capabilities import CAPABILITIES
@@ -433,3 +433,16 @@ def test_closed_read_write_lock_does_not_recreate_parent_directory(tmp_path: Pat
     nested.write_text("not a dir", encoding="utf-8")
     with pytest.raises(sqlite3.ProgrammingError, match="Cannot operate on a closed database"):
         lock.acquire_read()
+
+
+def test_acquire_proxy_keeps_lock_type(tmp_path: Path) -> None:
+    lock = ReadWriteLock(tmp_path / "a.db", is_singleton=False)
+    try:
+        with lock.acquire_read() as locked_read:
+            assert_type(locked_read, ReadWriteLock)
+            assert locked_read is lock
+        with lock.acquire_write() as locked_write:
+            assert_type(locked_write, ReadWriteLock)
+            assert locked_write is lock
+    finally:
+        lock.close()
