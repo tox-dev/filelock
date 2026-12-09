@@ -32,7 +32,7 @@ from ._files import (
     write_all,
     write_at_start,
 )
-from ._ownership import foreign_owner
+from ._ownership import foreign_owner, writable_by_other_accounts
 
 if sys.platform == "win32":  # pragma: win32 cover
     from ._windows import (
@@ -96,6 +96,7 @@ if sys.platform == "win32":  # pragma: win32 cover
         "unlink_path",
         "unlink_without_oplock_wait",
         "unpin_directory",
+        "writable_by_other_accounts",
         "write_all",
         "write_at_start",
         "write_break_marker",
@@ -118,6 +119,7 @@ else:  # pragma: win32 no cover
         "remove_own_file",
         "touch",
         "unlink_path",
+        "writable_by_other_accounts",
         "write_all",
         "write_at_start",
         "write_break_marker",

@@ -28,6 +28,12 @@ HOST: Final[str] = host_name()
 DEAD_PID: Final[int] = 2**22 + 1
 
 
+def unquoted_holder_timeout(lock_path: Path) -> str:  # pragma: needs file-mode
+    reason = f"PID and host not quoted because '{lock_path.parent}' is not private to this account"
+    holder = f"the owner recorded in '{lock_path}' ({reason})"
+    return f"The file lock '{lock_path}' could not be acquired. It is held by {holder}, which this host cannot probe."
+
+
 def assert_self_heals(lock_path: Path) -> None:
     with held_after_reclaim(SoftFileLock(lock_path)) as lock:
         assert lock.is_locked
@@ -119,4 +125,5 @@ __all__ = [
     "live_record",
     "recovery_name",
     "release_over_a_successor_marker",
+    "unquoted_holder_timeout",
 ]

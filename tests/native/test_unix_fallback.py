@@ -18,8 +18,10 @@ from filelock import (
 )
 from tests.capability_marks import (
     NEEDS_FCNTL,
+    NEEDS_FILE_MODE,
     NEEDS_STALE_RECLAIM,
 )
+from tests.soft.exclusive.recovery_helpers import unquoted_holder_timeout
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -247,6 +249,22 @@ def test_fallback_timeout_describes_recordless_marker(tmp_path: Path) -> None:  
 
     with pytest.raises(Timeout, match="held by an owner that recorded no PID"):
         UnixFileLock(lock_path).acquire(timeout=0)
+
+
+@NEEDS_FCNTL
+@NEEDS_FILE_MODE
+@pytest.mark.filterwarnings("ignore:flock not supported on this filesystem:UserWarning")
+@pytest.mark.usefixtures("unsupported_flock")
+def test_fallback_timeout_leaves_out_a_holder_on_another_host_where_other_accounts_can_write(
+    tmp_path: Path,
+) -> None:  # pragma: needs fcntl  # pragma: needs file-mode
+    (directory := tmp_path / "shared").mkdir()
+    directory.chmod(0o1777)
+    (lock_path := directory / "test.lock").write_text("123456\nSECRET-LINE\n", encoding="ascii")
+
+    with pytest.raises(Timeout) as caught:
+        UnixFileLock(lock_path).acquire(timeout=0)
+    assert str(caught.value) == unquoted_holder_timeout(lock_path)
 
 
 @NEEDS_FCNTL

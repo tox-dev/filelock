@@ -22,6 +22,7 @@ from filelock._filesystem import (
     exchange_supported,
     foreign_owner,
     open_into,
+    writable_by_other_accounts,
     write_break_marker,
 )
 
@@ -349,7 +350,7 @@ else:  # pragma: win32 no cover
             if (
                 stat_result.st_nlink > 1
                 and self._settings.on_acquired is not None
-                and (parent.st_uid not in {os.geteuid(), 0} or parent.st_mode & (stat.S_IWGRP | stat.S_IWOTH))
+                and writable_by_other_accounts(parent)
             ):
                 reason = "lock file has another hard link where other accounts can write; on_acquired cannot take it"
                 raise PermissionError(EACCES, reason, self._lock_path)

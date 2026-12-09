@@ -17,6 +17,8 @@ from filelock import MarkerSoftFileLock, SoftFileLock, SoftFileLockProtocolError
 from filelock._identity import host_name
 from filelock._soft._strict._sentinel import publish_record
 from tests.capability_marks import (
+    NEEDS_FILE_MODE,
+    NEEDS_FOREIGN_STICKY_TMP,
     NEEDS_SYMLINK,
 )
 
@@ -302,6 +304,77 @@ def test_strict_soft_lock_path_occupant_escapes_a_hostname_outside_the_grammar(t
     lock_path.write_text(f"{os.getpid()}\nother\x1b[2K\x1b[1A\x7fhost\n", encoding="utf-8")
     occupant = StrictSoftFileLock(lock_path).lock_path_occupant
     assert occupant == f"a soft-lock marker held by pid {os.getpid()} on other?1b[2K?1b[1A?7fhost"
+
+
+_OTHER_HOST_RECORDS: Final[pytest.MarkDecorator] = pytest.mark.parametrize(
+    "record",
+    [
+        pytest.param("123456\nSECRET-LINE\n", id="v1"),
+        pytest.param("filelock/2\npid=123456\nhost=SECRET-LINE\nmode=exclusive\n", id="v2"),
+        pytest.param(f"123456\n{host_name()}SECRET-LINE\n", id="this-host-prefix"),
+    ],
+)
+
+
+@NEEDS_FILE_MODE
+@pytest.mark.parametrize(
+    "mode", [pytest.param(0o777, id="shared"), pytest.param(0o1777, id="sticky"), pytest.param(0o770, id="group")]
+)
+@_OTHER_HOST_RECORDS
+def test_strict_soft_lock_path_occupant_leaves_out_another_host_where_others_can_write(  # pragma: needs file-mode
+    tmp_path: Path, record: str, mode: int
+) -> None:
+    (directory := tmp_path / "shared").mkdir()
+    directory.chmod(mode)
+    (lock_path := directory / "resource.lock").write_text(record, encoding="ascii")
+    lock = StrictSoftFileLock(lock_path, timeout=0)
+
+    with pytest.raises(Timeout):
+        lock.acquire()
+    assert lock.lock_path_occupant == _unquoted_occupant(lock_path)
+
+
+def _unquoted_occupant(lock_path: Path) -> str:  # pragma: needs file-mode
+    marker = lock_path.resolve()
+    reason = f"PID and host are not quoted because '{marker.parent}' is not private to this account"
+    return f"a soft-lock marker at '{marker}' for another host, whose {reason}"
+
+
+@NEEDS_FOREIGN_STICKY_TMP
+@pytest.mark.usefixtures("directories_of_another_account")
+@_OTHER_HOST_RECORDS
+def test_strict_soft_lock_path_occupant_leaves_out_another_host_in_a_directory_of_another_account(
+    tmp_path: Path, record: str
+) -> None:  # pragma: needs foreign-sticky-tmp
+    (lock_path := tmp_path / "resource.lock").write_text(record, encoding="ascii")
+    assert StrictSoftFileLock(lock_path).lock_path_occupant == _unquoted_occupant(lock_path)
+
+
+@NEEDS_FOREIGN_STICKY_TMP
+@_OTHER_HOST_RECORDS
+def test_strict_soft_lock_path_occupant_leaves_out_another_host_in_shared_tmp(
+    lock_path_in_shared_tmp: Path, record: str
+) -> None:  # pragma: needs foreign-sticky-tmp
+    lock_path_in_shared_tmp.write_text(record, encoding="ascii")
+    assert StrictSoftFileLock(lock_path_in_shared_tmp).lock_path_occupant == _unquoted_occupant(lock_path_in_shared_tmp)
+
+
+@NEEDS_FILE_MODE
+@pytest.mark.parametrize(
+    "record",
+    [
+        pytest.param(f"{os.getpid()}\n{host_name()}\n", id="v1"),
+        pytest.param(f"filelock/2\npid={os.getpid()}\nhost={host_name()}\nmode=exclusive\nnote=SECRET\n", id="v2"),
+    ],
+)
+def test_strict_soft_lock_path_occupant_names_this_host_where_others_can_write(  # pragma: needs file-mode
+    tmp_path: Path, record: str
+) -> None:
+    (directory := tmp_path / "shared").mkdir()
+    directory.chmod(0o1777)
+    (lock_path := directory / "resource.lock").write_text(record, encoding="ascii")
+    occupant = StrictSoftFileLock(lock_path).lock_path_occupant
+    assert occupant == f"a soft-lock marker held by pid {os.getpid()} on {host_name()}"
 
 
 def test_strict_soft_hard_linked_lock_path_hides_its_content(tmp_path: Path) -> None:

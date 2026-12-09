@@ -112,6 +112,16 @@ def _owner_is_mapped(fd: int) -> bool:  # pragma: win32 no cover  # pragma: darw
         return False
 
 
+def writable_by_other_accounts(directory: os.stat_result) -> bool:
+    # Windows grants directory access through ACLs, which these mode bits do not describe.
+    if sys.platform == "win32":  # pragma: win32 cover
+        return False
+    return directory.st_uid not in {os.geteuid(), 0} or bool(  # pragma: win32 no cover
+        directory.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+    )
+
+
 __all__ = [
     "foreign_owner",
+    "writable_by_other_accounts",
 ]
