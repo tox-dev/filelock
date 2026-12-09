@@ -133,11 +133,13 @@ def test_read_write_lock_refuses_large_application_schema(
 
 
 def _create_tables(database: Path, tables: list[str]) -> None:
-    with closing(sqlite3.connect(database)) as connection:
-        # One transaction commits the whole schema with a single sync; a sync per table exceeds the per-test timeout
-        # on a loaded Windows runner disk.
-        statements = "".join(f"CREATE TABLE {table};\n" for table in tables)
-        connection.executescript(f"BEGIN;\n{statements}COMMIT;")
+    with closing(sqlite3.connect(":memory:")) as schema:
+        schema.executescript("".join(f"CREATE TABLE {table};\n" for table in tables)).close()
+        with closing(sqlite3.connect(database)) as destination:
+            # A failed copy is discarded with the test's temporary directory.
+            destination.execute("PRAGMA journal_mode=OFF").close()
+            destination.execute("PRAGMA synchronous=OFF").close()
+            schema.backup(destination)
 
 
 def test_read_write_lock_accepts_small_application_schema(tmp_path: Path) -> None:
