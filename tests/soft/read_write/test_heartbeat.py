@@ -48,23 +48,26 @@ pytestmark: Final[list[pytest.MarkDecorator]] = [
 )
 def test_dead_holder_evicted_by_contender(
     lock_file: str,
-    lock: SoftReadWriteLock,
     dead_mode: Literal["read", "write"],
     contender_mode: Literal["read", "write"],
 ) -> None:  # pragma: needs posix-signals
     held = Event()
     holder = Process(target=_sigkill_worker, args=(lock_file, dead_mode, held, 0.1, 0.5))
-    with cleanup_processes([holder]):
-        holder.start()
-        assert held.wait(timeout=PROCESS_DEADLINE)
-        pid = holder.pid
-        assert pid is not None
-        os.kill(pid, getattr(signal, "SIGKILL"))  # ruff:ignore[get-attr-with-constant] - signal.SIGKILL is POSIX-only
-        holder.join(timeout=PROCESS_DEADLINE)
-        with getattr(lock, f"{contender_mode}_lock")(timeout=5):
-            hold = lock._hold
-            assert hold is not None
-            assert read_state(lock_file).members == {hold.participant.token}
+    lock = make_lock(lock_file, stale_threshold=0.5)
+    try:
+        with cleanup_processes([holder]):
+            holder.start()
+            assert held.wait(timeout=PROCESS_DEADLINE)
+            pid = holder.pid
+            assert pid is not None
+            os.kill(pid, getattr(signal, "SIGKILL"))  # ruff:ignore[get-attr-with-constant] - signal.SIGKILL is POSIX-only
+            holder.join(timeout=PROCESS_DEADLINE)
+            with getattr(lock, f"{contender_mode}_lock")(timeout=5):
+                hold = lock._hold
+                assert hold is not None
+                assert read_state(lock_file).members == {hold.participant.token}
+    finally:
+        lock.close()
 
 
 def _sigkill_worker(  # pragma: forked child

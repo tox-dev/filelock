@@ -28,7 +28,8 @@ def make_async_lock(
     timeout: float = -1,
     blocking: bool = True,
     heartbeat_interval: float = 0.1,
-    stale_threshold: float = 0.5,
+    # an acquire attempt that outlives its lease starts over; one can exceed a second on a loaded Windows runner
+    stale_threshold: float = 30,
     poll_interval: float = 0.02,
     loop: asyncio.AbstractEventLoop | None = None,
     executor: Executor | None = None,

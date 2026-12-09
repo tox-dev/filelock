@@ -35,7 +35,8 @@ def make_lock(
     path: str,
     *,
     heartbeat_interval: float = 0.1,
-    stale_threshold: float = 0.5,
+    # an acquire attempt that outlives its lease starts over; one can exceed a second on a loaded Windows runner
+    stale_threshold: float = 30,
     poll_interval: float = 0.02,
     is_singleton: bool = False,
     on_compromise: Callable[[LeaseCompromise], None] | None = None,
