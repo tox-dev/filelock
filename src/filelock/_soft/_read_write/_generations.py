@@ -191,17 +191,16 @@ class GenerationLog:
     def _publish(self, target: str, data: bytes) -> bool:
         temporary = str(self._directory / f"{TEMPORARY_PREFIX}{new_token()}")
         try:
-            self._files.create(temporary, data, durable=True)
+            # A reset before staging may put this file in another log. A later reset removes its source name.
+            if not self._files.create(temporary, data, epoch=self._epoch, durable=True):
+                return False
         except FileNotFoundError:
             # A surviving holder record would prevent the next acquire from recreating gen/.
             self._files.prepare(str(self._directory.parent), force=True)
             return False
         try:
-            # A reset before staging may put this file in another log. A later reset removes its source name.
-            if self._files.read(self._epoch_path) != self._epoch:
-                return False
             try:
-                return self._files.link(temporary, target)
+                return self._files.link(temporary, target, epoch=self._epoch)
             except FileNotFoundError:
                 if self._files.read(temporary) is not None:
                     raise

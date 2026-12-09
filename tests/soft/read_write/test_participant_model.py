@@ -256,13 +256,16 @@ class _MemoryFiles(RecordFiles):
         return self.files.get(_key(path))
 
     @override
-    def link(self, source: str, target: str) -> bool:
+    def link(self, source: str, target: str, *, epoch: bytes | None) -> bool:
         self._scheduler.yield_turn()
-        if _key(target) in self.files or _key(source) not in self.files:
+        if _key(target) in self.files or _key(source) not in self.files or not self._holds_epoch(source, epoch):
             return False
         self.files[_key(target)] = self.files[_key(source)]
         self._record()
         return True
+
+    def _holds_epoch(self, path: str, epoch: bytes | None) -> bool:
+        return self.files.get(_key(str(Path(path).with_name("epoch")))) == epoch
 
     def _record(self) -> None:
         self._history.append(sorted(self.files))
@@ -273,22 +276,26 @@ class _MemoryFiles(RecordFiles):
         if not self._holds_epoch(path, epoch):  # pragma: no cover  # a reset between the check and the write is rare
             return
         stage = str(Path(path).with_name(temporary))
-        self.create(stage, data)
+        self._put(stage, data)
         self._scheduler.yield_turn()
         self.files[_key(path)] = self.files.pop(_key(stage))
         self._record()
 
-    def _holds_epoch(self, path: str, epoch: bytes) -> bool:
-        return self.files.get(_key(str(Path(path).with_name("epoch")))) == epoch
-
-    @override
-    def create(self, path: str, data: bytes, *, durable: bool = False) -> tuple[int, int]:  # ruff:ignore[unused-method-argument]  # memory has no storage to flush
+    def _put(self, path: str, data: bytes) -> tuple[int, int]:
         self._scheduler.yield_turn()
         if _key(path) in self.files:  # pragma: no cover  # every name created here is a fresh token
             raise FileExistsError(path)
         self.files[_key(path)] = data
         self._record()
         return 0, 0
+
+    @override
+    def create(self, path: str, data: bytes, *, epoch: bytes | None, durable: bool = False) -> bool:  # ruff:ignore[unused-method-argument]  # memory has no storage to flush
+        if not self._holds_epoch(path, epoch):  # pragma: no cover  # a reset between reading and staging is rare
+            self._scheduler.yield_turn()
+            return False
+        self._put(path, data)
+        return True
 
     @override
     def overwrite(self, path: str, data: bytes, identity: tuple[int, int], header: bytes) -> bool:  # ruff:ignore[unused-method-argument]  # nothing here swaps one file for another
@@ -322,7 +329,7 @@ class _MemoryFiles(RecordFiles):
 
     @override
     def create_holder(self, root: str, token: str, data: bytes) -> tuple[int, int]:
-        return self.create(str(Path(root, "holders", token)), data)
+        return self._put(str(Path(root, "holders", token)), data)
 
     @override
     def adopt(self, root: str, epoch: bytes) -> bytes | None:

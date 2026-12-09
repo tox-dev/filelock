@@ -71,10 +71,10 @@ class RecordFiles(Protocol):
     def read(self, path: str) -> bytes | None: ...
 
     @abstractmethod
-    def create(self, path: str, data: bytes, *, durable: bool = False) -> tuple[int, int]: ...
+    def create(self, path: str, data: bytes, *, epoch: bytes | None, durable: bool = False) -> bool: ...
 
     @abstractmethod
-    def link(self, source: str, target: str) -> bool: ...
+    def link(self, source: str, target: str, *, epoch: bytes | None) -> bool: ...
 
     @abstractmethod
     def write_head(self, path: str, temporary: str, data: bytes, *, epoch: bytes) -> None: ...
@@ -209,9 +209,61 @@ class OsFiles(RecordFiles):
             os.close(fd)
 
     @override
-    def create(self, path: str, data: bytes, *, durable: bool = False) -> tuple[int, int]:
+    def create(self, path: str, data: bytes, *, epoch: bytes | None, durable: bool = False) -> bool:
         with self._relative(path) as (name, dir_fd):
-            return self._create_new(name, dir_fd, data, durable=durable)
+            if not self._proves_log(path, dir_fd, epoch):
+                return False
+            self._create_new(name, dir_fd, data, durable=durable)
+            return True
+
+    def _proves_log(self, record: str, dir_fd: int | None, epoch: bytes | None) -> bool:
+        # A directory renamed into place since the log read its epoch holds another epoch, or none.
+        generations = str(Path(record).parent)
+        if self._leading_bytes(generations, dir_fd, EPOCH_RECORD, MAX_RECORD_SIZE + 1) != epoch:
+            return False
+        # A missing or torn epoch can match another directory's byte for byte. Its records still tell them apart.
+        if epoch is None or not is_epoch(epoch):
+            self._refuse_unproven_records(generations, dir_fd)
+        return True
+
+    @classmethod
+    def _leading_bytes(cls, directory: str, dir_fd: int | None, name: str, size: int) -> bytes | None:
+        path = name if dir_fd is not None else str(Path(directory, name))
+
+        def attempt() -> int | OSError:
+            try:
+                return os.open(path, _O_READ, dir_fd=dir_fd)
+            except OSError as error:
+                return error
+
+        if (fd := cls._open_retrying(attempt)) is None:
+            return None
+        return cls._read_and_close(fd, size)
+
+    def _refuse_unproven_records(self, generations: str, dir_fd: int | None) -> None:
+        # Releases before 4.1 wrote no epoch, and a crash can leave a partial one. Their records still carry the header.
+        # One byte past a whole epoch tells a file that only starts with one apart.
+        if is_epoch(self._leading_bytes(generations, dir_fd, EPOCH_RECORD, _TOKEN_HEX_LENGTH + 2) or b""):
+            return
+        header = f"{PROTOCOL}\n".encode("ascii")
+        with os.scandir(generations if dir_fd is None else dir_fd) as entries:
+            for listed, entry in enumerate(entries):
+                if listed == MAX_LISTED_NAMES:
+                    msg = f"generation log holds more than {MAX_LISTED_NAMES} names"
+                    raise GenerationListingOverflowError(self._lock_file, None, msg)
+                if entry.name == HEAD_RECORD:
+                    # HEAD puts the epoch line before the record.
+                    data = self._leading_bytes(generations, dir_fd, entry.name, _TOKEN_HEX_LENGTH + 1 + len(header))
+                    written = data is None or data.partition(b"\n")[2].startswith(header)
+                else:
+                    written = not is_generation_name(entry.name) or (
+                        (data := self._leading_bytes(generations, dir_fd, entry.name, len(header))) is None
+                        or data == header
+                    )
+                if not written:
+                    path = Path(generations, entry.name)
+                    msg = f"{path} was not written by this lock; refusing to use {path.parent.parent}"
+                    raise SoftFileLockProtocolError(self._lock_file, None, msg)
 
     @staticmethod
     def _create_new(name: str, dir_fd: int | None, data: bytes, *, durable: bool) -> tuple[int, int]:
@@ -233,35 +285,19 @@ class OsFiles(RecordFiles):
     @override
     def unlink(self, path: str, *, witness: str | None = None, epoch: bytes | None = None) -> None:
         with _tolerating_a_missing_record(), self._relative(path) as (name, dir_fd):
-            if epoch is not None and not self._holds_epoch(path, dir_fd, epoch):
+            if epoch is not None and not self._proves_log(path, dir_fd, epoch):
                 return
             if witness is not None:
                 os.stat(witness if dir_fd is None else Path(witness).name, dir_fd=dir_fd, follow_symlinks=False)
             os.unlink(name, dir_fd=dir_fd)
 
-    def _holds_epoch(self, record: str, dir_fd: int | None, epoch: bytes) -> bool:
-        # A directory renamed into place since the log read its epoch holds another epoch, or none.
-        return self._leading_bytes(str(Path(record).parent), dir_fd, EPOCH_RECORD, MAX_RECORD_SIZE + 1) == epoch
-
-    @classmethod
-    def _leading_bytes(cls, directory: str, dir_fd: int | None, name: str, size: int) -> bytes | None:
-        path = name if dir_fd is not None else str(Path(directory, name))
-
-        def attempt() -> int | OSError:
-            try:
-                return os.open(path, _O_READ, dir_fd=dir_fd)
-            except OSError as error:
-                return error
-
-        if (fd := cls._open_retrying(attempt)) is None:
-            return None
-        return cls._read_and_close(fd, size)
-
     @override
-    def link(self, source: str, target: str) -> bool:
+    def link(self, source: str, target: str, *, epoch: bytes | None) -> bool:
         failure: NotImplementedError | OSError | None = None
         # Pin both names in the same directory so a log reset cannot carry an old snapshot into the new log.
         with self._relative(source) as (source_name, directory):
+            if not self._proves_log(source, directory, epoch):
+                return False
             target_name = target if directory is None else Path(target).name
             try:
                 link_no_follow(source_name, target_name, src_dir_fd=directory, dst_dir_fd=directory)
@@ -282,7 +318,7 @@ class OsFiles(RecordFiles):
     @override
     def write_head(self, path: str, temporary: str, data: bytes, *, epoch: bytes) -> None:
         with self._relative(path) as (name, directory):
-            if not self._holds_epoch(path, directory, epoch):
+            if not self._proves_log(path, directory, epoch):
                 return
             stage = temporary if directory is not None else str(Path(path).with_name(temporary))
             renamed = False
@@ -357,31 +393,6 @@ class OsFiles(RecordFiles):
         with suppress(FileNotFoundError), self._subdirectory(root, root_fd, GENERATIONS_DIRECTORY) as dir_fd:
             self._refuse_unproven_records(str(Path(root, GENERATIONS_DIRECTORY)), dir_fd)
 
-    def _refuse_unproven_records(self, generations: str, dir_fd: int | None) -> None:
-        # Releases before 4.1 wrote no epoch, and a crash can leave a partial one. Their records still carry the header.
-        # One byte past a whole epoch tells a file that only starts with one apart.
-        if is_epoch(self._leading_bytes(generations, dir_fd, EPOCH_RECORD, _TOKEN_HEX_LENGTH + 2) or b""):
-            return
-        header = f"{PROTOCOL}\n".encode("ascii")
-        with os.scandir(generations if dir_fd is None else dir_fd) as entries:
-            for listed, entry in enumerate(entries):
-                if listed == MAX_LISTED_NAMES:
-                    msg = f"generation log holds more than {MAX_LISTED_NAMES} names"
-                    raise GenerationListingOverflowError(self._lock_file, None, msg)
-                if entry.name == HEAD_RECORD:
-                    # HEAD puts the epoch line before the record.
-                    data = self._leading_bytes(generations, dir_fd, entry.name, _TOKEN_HEX_LENGTH + 1 + len(header))
-                    written = data is None or data.partition(b"\n")[2].startswith(header)
-                else:
-                    written = not is_generation_name(entry.name) or (
-                        (data := self._leading_bytes(generations, dir_fd, entry.name, len(header))) is None
-                        or data == header
-                    )
-                if not written:
-                    path = Path(generations, entry.name)
-                    msg = f"{path} was not written by this lock; refusing to use {path.parent.parent}"
-                    raise SoftFileLockProtocolError(self._lock_file, None, msg)
-
     @contextmanager
     def _subdirectory(self, root: str, root_fd: int | None, name: str) -> Generator[int | None]:
         path = str(Path(root, name))
@@ -435,6 +446,23 @@ def _raise_if_untrusted_directory(
             raise TreeReplacedError(msg)
 
 
+def is_epoch(data: bytes) -> bool:
+    return is_token(data.decode("ascii", "replace").removesuffix("\n"))
+
+
+def is_token(value: str) -> bool:
+    return len(value) == _TOKEN_HEX_LENGTH and all(character in "0123456789abcdef" for character in value)
+
+
+class GenerationListingOverflowError(SoftFileLockProtocolError):
+    pass
+
+
+def is_generation_name(name: str) -> bool:
+    # Superscripts pass isdigit() but fail int(), and fullwidth digits would alias ASCII names.
+    return len(name) == GENERATION_DIGITS and name.isascii() and name.isdigit()
+
+
 @contextmanager
 def _tolerating_a_missing_record() -> Generator[None]:
     try:
@@ -451,23 +479,6 @@ def _identity(path: str, dir_fd: int | None) -> tuple[int, int] | None:
     except OSError:
         return None
     return st.st_dev, st.st_ino
-
-
-def is_epoch(data: bytes) -> bool:
-    return is_token(data.decode("ascii", "replace").removesuffix("\n"))
-
-
-def is_token(value: str) -> bool:
-    return len(value) == _TOKEN_HEX_LENGTH and all(character in "0123456789abcdef" for character in value)
-
-
-class GenerationListingOverflowError(SoftFileLockProtocolError):
-    pass
-
-
-def is_generation_name(name: str) -> bool:
-    # Superscripts pass isdigit() but fail int(), and fullwidth digits would alias ASCII names.
-    return len(name) == GENERATION_DIGITS and name.isascii() and name.isdigit()
 
 
 def encode_holder(token: str, nonce: str, lease: float) -> bytes:

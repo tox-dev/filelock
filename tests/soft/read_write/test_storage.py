@@ -66,7 +66,7 @@ def test_create_rolls_back_a_failed_write(tmp_path: Path, mocker: MockerFixture)
         storage_mod, "write_all", new=mocker.create_autospec(storage_mod.write_all, side_effect=OSError("write boom"))
     )
     with pytest.raises(OSError, match="write boom"):
-        OsFiles(str(tmp_path / "x.lock")).create(str(tmp_path / "record"), b"data")
+        OsFiles(str(tmp_path / "x.lock")).create(str(tmp_path / "record"), b"data", epoch=None)
     assert not (tmp_path / "record").exists()
 
 
@@ -74,7 +74,7 @@ def test_create_rolls_back_a_failed_write(tmp_path: Path, mocker: MockerFixture)
 def test_create_flushes_only_a_durable_record(tmp_path: Path, mocker: MockerFixture, *, durable: bool) -> None:
     # An empty generation would survive a crash and block its successors.
     fsync = mocker.spy(storage_mod.os, "fsync")
-    OsFiles(str(tmp_path / "x.lock")).create(str(tmp_path / "record"), b"data", durable=durable)
+    OsFiles(str(tmp_path / "x.lock")).create(str(tmp_path / "record"), b"data", epoch=None, durable=durable)
     assert fsync.call_count == durable
     assert (tmp_path / "record").read_bytes() == b"data"
 
@@ -94,7 +94,7 @@ def test_link_trusts_identity_over_an_error(tmp_path: Path, mocker: MockerFixtur
     )
     source = tmp_path / "source"
     source.write_bytes(b"data")
-    assert OsFiles(str(tmp_path / "x.lock")).link(str(source), str(tmp_path / "target"))
+    assert OsFiles(str(tmp_path / "x.lock")).link(str(source), str(tmp_path / "target"), epoch=None)
 
 
 @pytest.mark.skipif(not CAPABILITIES["link-dir-fd"], reason="requires descriptor-relative hard links")
@@ -117,7 +117,7 @@ def test_link_stays_in_the_open_generation_directory(  # pragma: needs link-dir-
         return fd
 
     mocker.patch.object(os, "open", autospec=True, side_effect=rotate_after_open)
-    assert files.link(str(source), str(target := directory / "generation"))
+    assert files.link(str(source), str(target := directory / "generation"), epoch=None)
     assert ((archived / "generation").read_bytes(), target.exists()) == (b"snapshot", False)
 
 
@@ -130,12 +130,12 @@ def test_link_reports_an_unsupported_filesystem(tmp_path: Path, mocker: MockerFi
     source = tmp_path / "source"
     source.write_bytes(b"data")
     with pytest.raises(SoftFileLockProtocolError, match="hard-link"):
-        OsFiles(str(tmp_path / "x.lock")).link(str(source), str(tmp_path / "target"))
+        OsFiles(str(tmp_path / "x.lock")).link(str(source), str(tmp_path / "target"), epoch=None)
 
 
 def test_link_from_a_missing_source_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
-        OsFiles(str(tmp_path / "x.lock")).link(str(tmp_path / "absent"), str(tmp_path / "target"))
+        OsFiles(str(tmp_path / "x.lock")).link(str(tmp_path / "absent"), str(tmp_path / "target"), epoch=None)
 
 
 def test_link_raises_a_fault_that_did_not_land(tmp_path: Path, mocker: MockerFixture) -> None:
@@ -148,7 +148,7 @@ def test_link_raises_a_fault_that_did_not_land(tmp_path: Path, mocker: MockerFix
     source = tmp_path / "source"
     source.write_bytes(b"data")
     with pytest.raises(OSError, match="Input/output error"):
-        OsFiles(str(tmp_path / "x.lock")).link(str(source), str(tmp_path / "target"))
+        OsFiles(str(tmp_path / "x.lock")).link(str(source), str(tmp_path / "target"), epoch=None)
 
 
 def test_write_head_replaces_the_previous_record(tmp_path: Path, mocker: MockerFixture) -> None:
@@ -210,15 +210,21 @@ def test_write_head_keeps_a_rename_that_landed_before_an_error(tmp_path: Path, m
 
 def test_overwrite_rewrites_the_record_it_created(tmp_path: Path) -> None:
     files = OsFiles(str(tmp_path / "x.lock"))
-    identity = files.create(str(record := tmp_path / "record"), b"a=1")
+    identity = _created(files, record := tmp_path / "record", b"a=1")
 
     assert (files.overwrite(str(record), b"a=2", identity, b"a="), record.read_bytes()) == (True, b"a=2")
+
+
+def _created(files: OsFiles, record: Path, data: bytes) -> tuple[int, int]:
+    assert files.create(str(record), data, epoch=None)
+    created = record.stat()
+    return created.st_dev, created.st_ino
 
 
 @pytest.mark.parametrize("swap", [pytest.param("link", id="hard-link"), pytest.param("rename", id="rename")])
 def test_overwrite_spares_a_file_swapped_in_for_the_record(tmp_path: Path, swap: str) -> None:
     files = OsFiles(str(tmp_path / "x.lock"))
-    identity = files.create(str(record := tmp_path / "record"), b"old")
+    identity = _created(files, record := tmp_path / "record", b"old")
     (private := tmp_path / "private").write_bytes(b"private")
     record.unlink()
     getattr(os, swap)(private, record)
@@ -229,7 +235,7 @@ def test_overwrite_spares_a_file_swapped_in_for_the_record(tmp_path: Path, swap:
 def test_overwrite_spares_a_file_that_inherited_the_inode_number(tmp_path: Path) -> None:
     # Model inode reuse on filesystems that allocate a fresh inode instead.
     files = OsFiles(str(tmp_path / "x.lock"))
-    files.create(str(record := tmp_path / "record"), b"a=1")
+    _created(files, record := tmp_path / "record", b"a=1")
     record.unlink()
     (private := tmp_path / "private").write_bytes(b"private")
     private.rename(record)
@@ -241,7 +247,7 @@ def test_overwrite_spares_a_file_that_inherited_the_inode_number(tmp_path: Path)
 
 def test_overwrite_spares_a_record_with_a_second_name(tmp_path: Path) -> None:
     files = OsFiles(str(tmp_path / "x.lock"))
-    identity = files.create(str(record := tmp_path / "record"), b"old")
+    identity = _created(files, record := tmp_path / "record", b"old")
     os.link(record, tmp_path / "private")
 
     assert (files.overwrite(str(record), b"new", identity, b""), record.read_bytes()) == (False, b"old")
@@ -256,7 +262,7 @@ def test_overwrite_spares_a_path_that_refuses_the_open(tmp_path: Path, mocker: M
 @pytest.mark.skipif(not CAPABILITIES["fifo"], reason="needs os.mkfifo")
 def test_overwrite_does_not_block_on_a_fifo(tmp_path: Path) -> None:  # pragma: needs fifo
     files = OsFiles(str(tmp_path / "x.lock"))
-    identity = files.create(str(record := tmp_path / "record"), b"old")
+    identity = _created(files, record := tmp_path / "record", b"old")
     record.unlink()
     assert sys.platform != "win32"  # skipped there; narrows os.mkfifo and os.O_NONBLOCK for the type checker
     os.mkfifo(record)
@@ -266,7 +272,7 @@ def test_overwrite_does_not_block_on_a_fifo(tmp_path: Path) -> None:  # pragma: 
 @pytest.mark.skipif(not CAPABILITIES["fifo"], reason="needs os.mkfifo")
 def test_overwrite_does_not_block_on_a_fifo_with_a_reader(tmp_path: Path) -> None:  # pragma: needs fifo
     files = OsFiles(str(tmp_path / "x.lock"))
-    identity = files.create(str(record := tmp_path / "record"), b"old")
+    identity = _created(files, record := tmp_path / "record", b"old")
     record.unlink()
     assert sys.platform != "win32"  # skipped there; narrows os.mkfifo and os.O_NONBLOCK for the type checker
     os.mkfifo(record)
@@ -466,7 +472,7 @@ def test_live_tree_rechecks_owner_with_same_inode(
 @pytest.mark.parametrize(
     "call",
     [
-        pytest.param(lambda files, path: files.create(path, b"data"), id="create"),
+        pytest.param(lambda files, path: files.create(path, b"data", epoch=None), id="create"),
         pytest.param(lambda files, path: files.read(path), id="read"),
         pytest.param(lambda files, path: files.listdir(str(Path(path).parent)), id="listdir"),
         pytest.param(lambda files, path: files.unlink(path), id="unlink"),
@@ -496,7 +502,7 @@ def test_record_operations_round_trip_without_dir_fd(tmp_path: Path, mocker: Moc
     files = OsFiles(str(tmp_path / "x.lock"))
     files.prepare(str(tmp_path / "x.lock.rw"))
     record: Final[str] = str(tmp_path / "x.lock.rw" / "holders" / "record")
-    files.create(record, b"data")
+    files.create(record, b"data", epoch=None)
     assert files.read(record) == b"data"
     assert files.listdir(str(Path(record).parent)) == ["record"]
     files.unlink(record)

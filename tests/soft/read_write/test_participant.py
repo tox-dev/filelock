@@ -374,8 +374,8 @@ def test_a_commit_reported_lost_that_landed_is_recognized(
     real_link = OsFiles.link
     denied = []
 
-    def link_then_deny(self: OsFiles, source: str, target: str) -> bool:
-        landed = real_link(self, source, target)
+    def link_then_deny(self: OsFiles, source: str, target: str, *, epoch: bytes | None) -> bool:
+        landed = real_link(self, source, target, epoch=epoch)
         if landed and not denied and Path(target).name.isdigit():
             denied.append(target)
             return False

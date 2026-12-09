@@ -156,7 +156,7 @@ def test_acquire_after_a_staged_snapshot_disappears(
 def _remove_at_next_link(lock_file: str, missing: str, mocker: MockerFixture) -> MockType:
     link = OsFiles.link
 
-    def remove_before_link(files: OsFiles, source: str, target: str) -> bool:
+    def remove_before_link(files: OsFiles, source: str, target: str, *, epoch: bytes | None) -> bool:
         mocker.stop(interrupt)
         if missing == "tree":
             _remove_log(lock_file)
@@ -164,7 +164,7 @@ def _remove_at_next_link(lock_file: str, missing: str, mocker: MockerFixture) ->
             shutil.rmtree(Path(source).parent)
         else:
             Path(source).unlink()
-        return link(files, source, target)
+        return link(files, source, target, epoch=epoch)
 
     interrupt = mocker.patch.object(OsFiles, "link", autospec=True, side_effect=remove_before_link)
     return interrupt
@@ -186,11 +186,13 @@ def test_missing_generation_directory_before_staging(
 ) -> None:
     create = OsFiles.create
 
-    def remove_before_create(files: OsFiles, path: str, data: bytes, *, durable: bool = False) -> tuple[int, int]:
+    def remove_before_create(
+        files: OsFiles, path: str, data: bytes, *, epoch: bytes | None, durable: bool = False
+    ) -> bool:
         # Holder records have their own method, so the first create stages a commit.
         mocker.stop(interrupt)
         shutil.rmtree(Path(path).parent)
-        return create(files, path, data, durable=durable)
+        return create(files, path, data, epoch=epoch, durable=durable)
 
     interrupt = mocker.patch.object(OsFiles, "create", autospec=True, side_effect=remove_before_create)
     with lock.write_lock(timeout=2):
