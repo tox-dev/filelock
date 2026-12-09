@@ -42,6 +42,10 @@ class Operation:
     pid: int
     start_time: float
     cancel_check: Callable[[], bool] | None
+    budget_ms: int
+
+    def remaining_ms(self) -> int:
+        return max(0, self.budget_ms - int((time.perf_counter() - self.start_time) * 1000))
 
 
 class DatabaseTransaction:
@@ -93,17 +97,9 @@ class DatabaseTransaction:
             if rollback_error is not None:
                 raise rollback_error
 
-    def _open_for_acquisition(self, timeout: float, *, blocking: bool, operation: Operation) -> ForkSafeConnection:
+    def _open_for_acquisition(self, operation: Operation) -> ForkSafeConnection:
         with sqlite_transition():
-            sqlite_timeout = (
-                _timeout_for_sqlite(
-                    timeout,
-                    blocking=blocking,
-                    already_waited=time.perf_counter() - operation.start_time,
-                )
-                / 1000
-            )
-            connection = self._open_waiting(sqlite_timeout, cancel_check=operation.cancel_check)
+            connection = self._open_waiting(operation.remaining_ms() / 1000, cancel_check=operation.cancel_check)
             owned = self._owned_connection
             owned.connection, owned.transaction_released, owned.identity = (
                 connection,
@@ -177,9 +173,7 @@ class DatabaseTransaction:
             with bounded_schema(connection, self.lock_file):
                 self._raise_if_process_changed(operation.pid)
                 # WAL permits other readers during an exclusive write transaction.
-                self._execute_waiting(
-                    connection, ("PRAGMA journal_mode=MEMORY",), timeout, blocking=blocking, operation=operation
-                )
+                self._execute_waiting(connection, ("PRAGMA journal_mode=MEMORY",), operation)
                 self._raise_if_process_changed(operation.pid)
                 statements = ("BEGIN EXCLUSIVE TRANSACTION",)
                 if mode == "read":
@@ -188,14 +182,10 @@ class DatabaseTransaction:
                 elif blocking and operation.cancel_check is None and not 0 <= timeout <= CANCEL_POLL_INTERVAL:
                     # Keep the writer reservation across busy retries while the previous writer finishes.
                     self._execute_waiting(
-                        connection,
-                        ("BEGIN IMMEDIATE", "PRAGMA locking_mode=EXCLUSIVE", "ROLLBACK"),
-                        timeout,
-                        blocking=blocking,
-                        operation=operation,
+                        connection, ("BEGIN IMMEDIATE", "PRAGMA locking_mode=EXCLUSIVE", "ROLLBACK"), operation
                     )
                     statements += ("PRAGMA locking_mode=NORMAL",)
-                self._execute_waiting(connection, statements, timeout, blocking=blocking, operation=operation)
+                self._execute_waiting(connection, statements, operation)
                 # SQLite rereads the header while BEGIN waits; a pre-connect check can miss a switch to WAL.
                 with closing(connection.execute("PRAGMA journal_mode;")) as cursor:
                     if ("wal",) in cursor.fetchall():
@@ -225,15 +215,11 @@ class DatabaseTransaction:
     def _execute_waiting(
         connection: ForkSafeConnection,
         statements: tuple[str, ...],
-        timeout: float,
-        *,
-        blocking: bool,
         operation: Operation,
     ) -> None:
-        budget_ms = _timeout_for_sqlite(timeout, blocking=blocking, already_waited=0)
         slice_ms = int(CANCEL_POLL_INTERVAL * 1000)
         while True:
-            remaining_ms = max(0, budget_ms - int((time.perf_counter() - operation.start_time) * 1000))
+            remaining_ms = operation.remaining_ms()
             try:
                 # PyPy can only finalize interrupted statements at close if execute() registered them.
                 connection.execute(f"PRAGMA busy_timeout={min(remaining_ms, slice_ms)}").close()
@@ -253,7 +239,7 @@ class DatabaseTransaction:
                 return
 
 
-def _timeout_for_sqlite(timeout: float, *, blocking: bool, already_waited: float) -> int:
+def timeout_for_sqlite(timeout: float, *, blocking: bool) -> int:
     if blocking is False:
         return 0
 
@@ -266,7 +252,7 @@ def _timeout_for_sqlite(timeout: float, *, blocking: bool, already_waited: float
         msg = "timeout must be a non-negative number or -1"
         raise ValueError(msg)
 
-    timeout_ms = (max(timeout - already_waited, 0) if timeout > 0 else timeout) * 1000
+    timeout_ms = timeout * 1000
     if timeout_ms > max_timeout_ms or timeout_ms < 0:
         _LOGGER.warning("timeout %s is too large for SQLite, using %s ms instead", timeout, max_timeout_ms)
         return max_timeout_ms
@@ -277,4 +263,5 @@ __all__ = [
     "CANCEL_POLL_INTERVAL",
     "DatabaseTransaction",
     "Operation",
+    "timeout_for_sqlite",
 ]
