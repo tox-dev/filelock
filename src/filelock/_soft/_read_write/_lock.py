@@ -338,6 +338,8 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         cancel_check: Callable[[], bool] | None,
     ) -> AcquireReturnProxy:
         with self._locks.internal:
+            if self._closed:
+                raise self._closed_error()
             if (hold := self._hold) is not None:
                 return hold.take_level(self, mode, holder, self._losses.latest)
         participant = self._new_participant(
