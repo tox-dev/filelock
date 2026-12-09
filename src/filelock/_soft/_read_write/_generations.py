@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 __spec__ = cast("ModuleSpec", __spec__)
 
-__lazy_modules__ = ["contextlib", "pathlib", f"{__spec__.parent}._storage"]
+__lazy_modules__ = ["contextlib", "filelock", "pathlib", f"{__spec__.parent}._storage"]
 
 from contextlib import suppress
 from dataclasses import dataclass
@@ -19,18 +19,23 @@ from typing import Final
 from filelock import SoftFileLockProtocolError
 
 from ._storage import (
+    EPOCH_RECORD,
+    GENERATION_DIGITS,
     GENERATIONS_DIRECTORY,
+    HEAD_RECORD,
     HOUSEKEEPING_BATCH,
     MAX_LISTED_NAMES,
     MAX_RECORD_SIZE,
     PROTOCOL,
     TEMPORARY_PREFIX,
+    GenerationListingOverflowError,
     RecordFiles,
+    is_epoch,
+    is_generation_name,
     is_token,
     new_token,
 )
 
-_GENERATION_DIGITS: Final[int] = 20
 _RETAINED_GENERATIONS: Final[int] = 64
 
 
@@ -39,8 +44,8 @@ class GenerationLog:
         self._files = files
         self.lock_file = lock_file
         self._directory = Path(root, GENERATIONS_DIRECTORY)
-        self._epoch_path = str(self._directory / "epoch")
-        self._head_path = str(self._directory / "HEAD")
+        self._epoch_path = str(self._directory / EPOCH_RECORD)
+        self._head_path = str(self._directory / HEAD_RECORD)
         self._epoch: bytes | None = None
         self._latest: Snapshot | None = None
 
@@ -69,16 +74,13 @@ class GenerationLog:
         return found if found.generation > newest or not named else None
 
     def _incarnation(self) -> bytes | None:
-        if (epoch := self._files.read(self._epoch_path)) is None:
-            # Exclusive creation works without hard links. A partial epoch forces the next commit to retry.
+        # A directory renamed into place has no epoch of its own. Exclusive creation works without hard links.
+        if (epoch := self._files.read(self._epoch_path)) is None or (epoch != self._epoch and not is_epoch(epoch)):
             try:
-                self._files.create(self._epoch_path, f"{new_token()}\n".encode("ascii"), durable=True)
-            except FileExistsError:
-                pass
+                return self._files.adopt(str(self._directory.parent), f"{new_token()}\n".encode("ascii"))
             except FileNotFoundError:
                 # A participant recreates a missing directory before publication.
                 return None
-            epoch = self._files.read(self._epoch_path)
         return epoch
 
     def _list(self) -> list[int]:
@@ -86,7 +88,7 @@ class GenerationLog:
         # Keeping the reader window contiguous lets a missing generation end a probe.
         del listed[HOUSEKEEPING_BATCH:-_RETAINED_GENERATIONS]
         for generation in listed[:-_RETAINED_GENERATIONS]:
-            self._files.unlink(self._path(generation), witness=self._path(listed[-1]))
+            self._discard(generation, listed[-1])
         return listed[-_RETAINED_GENERATIONS:]
 
     def _listed(self) -> list[int]:
@@ -94,17 +96,19 @@ class GenerationLog:
             raise GenerationListingOverflowError(
                 self.lock_file, None, f"generation log holds more than {MAX_LISTED_NAMES} names"
             )
-        # Superscripts pass isdigit() but fail int(), and fullwidth digits would alias ASCII names.
-        return sorted(
-            int(name) for name in names if len(name) == _GENERATION_DIGITS and name.isascii() and name.isdigit()
-        )
+        return sorted(int(name) for name in names if is_generation_name(name))
+
+    def _discard(self, generation: int, newest: int) -> None:
+        # A tree swapped in after the epoch check holds another epoch, or none, beside the records it would lose.
+        if self._epoch is not None:
+            self._files.unlink(self._path(generation), witness=self._path(newest), epoch=self._epoch)
 
     def _path(self, generation: int) -> str:
         return str(self._directory / self._name(generation))
 
     @staticmethod
     def _name(generation: int) -> str:
-        return f"{generation:0{_GENERATION_DIGITS}d}"
+        return f"{generation:0{GENERATION_DIGITS}d}"
 
     def _head_generation(self) -> int | None:
         # A crash can tear HEAD because it is only a hint. Readers verify its target.
@@ -121,7 +125,7 @@ class GenerationLog:
 
     def _valid_epoch(self) -> bytes | None:
         epoch = self._epoch
-        return epoch if epoch is not None and is_token(epoch.decode("ascii", "replace").removesuffix("\n")) else None
+        return epoch if epoch is not None and is_epoch(epoch) else None
 
     def _read(self, generation: int) -> Snapshot | None:
         if (data := self._files.read(self._path(generation))) is None:
@@ -164,7 +168,7 @@ class GenerationLog:
             # Another log may now use this generation number.
             return False
         if newest - successor.generation >= _RETAINED_GENERATIONS:
-            self._files.unlink(self._path(successor.generation), witness=self._path(newest))
+            self._discard(successor.generation, newest)
             return False
         if not extends:
             # A peer may have extended the record, so only compaction can free its slot.
@@ -173,7 +177,7 @@ class GenerationLog:
         # A failed HEAD update costs readers a probe. A delayed commit must not move HEAD backward.
         with suppress(OSError):
             if (epoch := self._valid_epoch()) is not None and (self._head_generation() or 0) < successor.generation:
-                self._files.write_head(self._head_path, f"{TEMPORARY_PREFIX}{new_token()}", epoch + data)
+                self._files.write_head(self._head_path, f"{TEMPORARY_PREFIX}{new_token()}", epoch + data, epoch=epoch)
         if (expired := successor.generation - _RETAINED_GENERATIONS - 1) > 0:
             self._compact_through(expired, successor.generation)
         return True
@@ -187,17 +191,16 @@ class GenerationLog:
     def _publish(self, target: str, data: bytes) -> bool:
         temporary = str(self._directory / f"{TEMPORARY_PREFIX}{new_token()}")
         try:
-            self._files.create(temporary, data, durable=True)
+            # A reset before staging may put this file in another log. A later reset removes its source name.
+            if not self._files.create(temporary, data, epoch=self._epoch, durable=True):
+                return False
         except FileNotFoundError:
             # A surviving holder record would prevent the next acquire from recreating gen/.
             self._files.prepare(str(self._directory.parent), force=True)
             return False
         try:
-            # A reset before staging may put this file in another log. A later reset removes its source name.
-            if self._files.read(self._epoch_path) != self._epoch:
-                return False
             try:
-                return self._files.link(temporary, target)
+                return self._files.link(temporary, target, epoch=self._epoch)
             except FileNotFoundError:
                 if self._files.read(temporary) is not None:
                     raise
@@ -214,7 +217,7 @@ class GenerationLog:
                 # Listings can prune a larger backlog without leaving a gap.
                 return
         for generation in range(oldest, expired + 1):
-            self._files.unlink(self._path(generation), witness=self._path(newest))
+            self._discard(generation, newest)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -235,10 +238,6 @@ class Snapshot:
         return "".join(f"{line}\n" for line in lines).encode("ascii")
 
 
-class GenerationListingOverflowError(SoftFileLockProtocolError):
-    pass
-
-
 def parse_snapshot(data: bytes) -> Snapshot | None:
     if not data or len(data) > MAX_RECORD_SIZE:
         return None
@@ -256,7 +255,7 @@ def parse_snapshot(data: bytes) -> Snapshot | None:
         if (
             key == "generation"
             and generation is None
-            and len(value) <= _GENERATION_DIGITS
+            and len(value) <= GENERATION_DIGITS
             and value.isdigit()
             and str(int(value)) == value
         ):
@@ -271,7 +270,6 @@ def parse_snapshot(data: bytes) -> Snapshot | None:
 
 
 __all__ = [
-    "GenerationListingOverflowError",
     "GenerationLog",
     "Snapshot",
     "parse_snapshot",

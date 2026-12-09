@@ -98,7 +98,7 @@ def plant_holder(lock_file: str, *, mode: Literal["read", "write"], host: str = 
     files.prepare(root)
     token = new_token()
     record = encode_holder(token, new_token(), 0.5).replace(b"host=", f"host={host}?".encode("ascii"), 1)
-    files.create(str(Path(root, "holders", token)), record)
+    files.create_holder(root, token, record)
     log = GenerationLog(files, lock_file, root)
     latest = log.latest()
     writer, readers = (token, latest.readers) if mode == "write" else (latest.writer, latest.readers | {token})

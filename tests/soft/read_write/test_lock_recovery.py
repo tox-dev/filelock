@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import shutil
+import subprocess  # ruff:ignore[suspicious-subprocess-import]  # the crash must end a real process
+import sys
+import textwrap
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -10,7 +13,7 @@ import pytest
 from filelock import SoftFileLockProtocolError, SoftReadWriteLock, Timeout
 from filelock._soft._read_write._generations import GenerationLog
 from filelock._soft._read_write._participant import Participant
-from filelock._soft._read_write._storage import OsFiles
+from filelock._soft._read_write._storage import OsFiles, new_token
 
 from .lock_helpers import (
     PROCESS_DEADLINE,
@@ -153,7 +156,7 @@ def test_acquire_after_a_staged_snapshot_disappears(
 def _remove_at_next_link(lock_file: str, missing: str, mocker: MockerFixture) -> MockType:
     link = OsFiles.link
 
-    def remove_before_link(files: OsFiles, source: str, target: str) -> bool:
+    def remove_before_link(files: OsFiles, source: str, target: str, *, epoch: bytes | None) -> bool:
         mocker.stop(interrupt)
         if missing == "tree":
             _remove_log(lock_file)
@@ -161,7 +164,7 @@ def _remove_at_next_link(lock_file: str, missing: str, mocker: MockerFixture) ->
             shutil.rmtree(Path(source).parent)
         else:
             Path(source).unlink()
-        return link(files, source, target)
+        return link(files, source, target, epoch=epoch)
 
     interrupt = mocker.patch.object(OsFiles, "link", autospec=True, side_effect=remove_before_link)
     return interrupt
@@ -183,11 +186,13 @@ def test_missing_generation_directory_before_staging(
 ) -> None:
     create = OsFiles.create
 
-    def remove_before_create(files: OsFiles, path: str, data: bytes, *, durable: bool = False) -> tuple[int, int]:
-        if Path(path).name.startswith(".commit-"):
-            mocker.stop(interrupt)
-            shutil.rmtree(Path(path).parent)
-        return create(files, path, data, durable=durable)
+    def remove_before_create(
+        files: OsFiles, path: str, data: bytes, *, epoch: bytes | None, durable: bool = False
+    ) -> bool:
+        # Holder records have their own method, so the first create stages a commit.
+        mocker.stop(interrupt)
+        shutil.rmtree(Path(path).parent)
+        return create(files, path, data, epoch=epoch, durable=durable)
 
     interrupt = mocker.patch.object(OsFiles, "create", autospec=True, side_effect=remove_before_create)
     with lock.write_lock(timeout=2):
@@ -233,8 +238,30 @@ def test_malformed_holder_record_is_evicted(lock_file: str) -> None:
         lock.close()
 
 
+def test_a_holder_left_empty_by_a_crash_is_swept(lock_file: str) -> None:
+    # A process that dies between creating its holder record and writing it leaves an empty file.
+    script = textwrap.dedent(
+        f"""
+        import os
+        from filelock import SoftReadWriteLock
+        from filelock._soft._read_write import _storage
+        _storage.write_all = lambda fd, data: os._exit(3)
+        SoftReadWriteLock({lock_file!r}).acquire_write(timeout=1)
+        """
+    )
+    assert subprocess.run([sys.executable, "-c", script], check=False).returncode == 3
+    (empty,) = Path(f"{lock_file}.rw", "holders").iterdir()
+    assert empty.read_bytes() == b""
+    lock = make_lock(lock_file, heartbeat_interval=0.05, stale_threshold=0.2)
+    try:
+        with lock.write_lock(timeout=2):
+            wait_until(lambda: not empty.exists())
+    finally:
+        lock.close()
+
+
 def test_temporary_commit_files_are_swept(lock_file: str) -> None:
-    orphan = Path(f"{lock_file}.rw", "gen", ".commit-abandoned")
+    orphan = Path(f"{lock_file}.rw", "gen", f".commit-{new_token()}")
     lock = make_lock(lock_file, heartbeat_interval=0.05, stale_threshold=0.2)
     try:
         with lock.write_lock(timeout=2):

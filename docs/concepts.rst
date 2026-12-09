@@ -1216,6 +1216,24 @@ inode number or a changed mode. A process with the same effective UID can alter 
 filesystem that delays a rewrite's visibility past ``stale_threshold`` can also trigger expiry while a holder remains
 active.
 
+Where the parent has no sticky bit, another account can also rename a directory of the lock's own account to
+``<path>.rw``. While ``gen`` holds no well-formed ``epoch``, which is also how releases before 4.1 left it, every
+generation record and ``HEAD`` there must start with the protocol header. Otherwise acquisition raises
+:class:`SoftFileLockProtocolError <filelock.SoftFileLockProtocolError>` before it writes an ``epoch`` or removes
+anything. Rename such a directory back instead of deleting it.
+
+The check and what follows it share open descriptors: ``gen``, ``holders``, holder records and the ``epoch`` are
+created relative to the directory that was checked. Before staging, publishing or removing a generation record, or
+replacing ``HEAD``, the lock reads ``epoch`` through the same descriptor of ``gen`` and stops unless it matches the
+``epoch`` it read before. When that ``epoch`` is missing or malformed, which a crash can leave behind and another
+directory can copy, the records in ``gen`` must also carry the protocol header. A directory renamed into place between
+these steps keeps its files and gains none. Without ``dir_fd`` support only Windows directory pins hold the tree in
+place, and elsewhere these windows stay open.
+
+Names the lock never writes are ignored. Stale holder records are removed only when their name and contents match what
+the lock writes, and temporary files when their name does. A directory whose ``gen`` is missing or holds no generation
+records, or whose ``gen`` already holds a well-formed ``epoch``, looks like lock state and is used.
+
 ****************************
  File permissions and mode
 ****************************

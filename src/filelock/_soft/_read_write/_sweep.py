@@ -22,6 +22,7 @@ from ._storage import (
     HOUSEKEEPING_BATCH,
     TEMPORARY_PREFIX,
     RecordFiles,
+    holder_header,
     holder_lease,
     is_token,
 )
@@ -93,7 +94,12 @@ class Sweep:
             )
             self._sweep_batch(holders, unnamed, "holder", watched)
         generations = Path(self._root, GENERATIONS_DIRECTORY)
-        temporary = sorted(name for name in self._files.listdir(str(generations)) if name.startswith(TEMPORARY_PREFIX))
+        # A directory renamed into place can hold other names. The lock leaves those alone.
+        temporary = sorted(
+            name
+            for name in self._files.listdir(str(generations))
+            if name.startswith(TEMPORARY_PREFIX) and is_token(name.removeprefix(TEMPORARY_PREFIX))
+        )
         self._sweep_batch(generations, temporary, "temporary", watched)
         if latest is not None:
             self.ledger.retain(watched)
@@ -105,7 +111,7 @@ class Sweep:
         for name in self.ledger.next_batch(kind, names):
             key = f"{kind}:{name}"
             path = str(directory / name)
-            if self.is_stale(key, path):
+            if self.is_stale(key, path) and self._written_by_lock(kind, name, path):
                 self._files.unlink(path)
                 self.ledger.forget(key)
 
@@ -113,6 +119,14 @@ class Sweep:
         asked = self._clock()
         record = self._files.read(path)
         return self.ledger.observe(key, record, asked=asked) >= max(self._stale_threshold, holder_lease(record) or 0.0)
+
+    def _written_by_lock(self, kind: str, name: str, path: str) -> bool:
+        # A directory renamed into place can hold a file named like a holder. A crash leaves a prefix of a record.
+        # Temporaries are matched by name alone when listed.
+        if kind != "holder":
+            return True
+        header, record = holder_header(name), self._files.read(path) or b""
+        return record.startswith(header) or header.startswith(record)
 
 
 __all__ = [

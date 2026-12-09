@@ -26,8 +26,8 @@ def test_a_commit_overtaken_by_a_wipe_leaves_the_replacement_generation_alone(
     old = committed(files, lock_file, root, [None, FIRST])
     real_link = files.link
 
-    def link_then_wipe(source: str, target: str) -> bool:
-        landed = real_link(source, target)
+    def link_then_wipe(source: str, target: str, *, epoch: bytes | None) -> bool:
+        landed = real_link(source, target, epoch=epoch)
         shutil.rmtree(root)
         committed(OsFiles(lock_file), lock_file, root, [None] * (generation - 1) + [SECOND])
         return landed
@@ -50,9 +50,9 @@ def test_a_commit_that_lands_in_a_compacted_slot_counts_as_lost(
     log = committed(files, lock_file, root, [None] * 3)
     real_link = files.link
 
-    def peers_compact_then_link(source: str, target: str) -> bool:
+    def peers_compact_then_link(source: str, target: str, *, epoch: bytes | None) -> bool:
         committed(OsFiles(lock_file), lock_file, root, [None] * 70)
-        return real_link(source, target)
+        return real_link(source, target, epoch=epoch)
 
     mocker.patch.object(files, "link", autospec=True, side_effect=peers_compact_then_link)
     assert (
@@ -68,15 +68,15 @@ def test_compaction_keeps_a_replacement_writer_at_the_same_generation(
     log = committed(files, lock_file, root, [None] * 3)
     link, unlink = files.link, files.unlink
 
-    def advance_then_link(source: str, target: str) -> bool:
+    def advance_then_link(source: str, target: str, *, epoch: bytes | None) -> bool:
         committed(OsFiles(lock_file), lock_file, root, [None] * 70)
-        return link(source, target)
+        return link(source, target, epoch=epoch)
 
-    def reset_before_compaction(path: str, *, witness: str | None = None) -> None:
-        if witness is not None:
+    def reset_before_compaction(path: str, *, witness: str | None = None, epoch: bytes | None = None) -> None:
+        if epoch is not None:
             Path(root).rename(f"{root}.old")
             committed(OsFiles(lock_file), lock_file, root, [None] * 3 + [SECOND])
-        unlink(path, witness=witness)
+        unlink(path, witness=witness, epoch=epoch)
 
     mocker.patch.object(files, "link", autospec=True, side_effect=advance_then_link)
     mocker.patch.object(files, "unlink", autospec=True, side_effect=reset_before_compaction)
@@ -93,14 +93,14 @@ def test_a_commit_beside_another_late_record_counts_as_lost(
     log = committed(files, lock_file, root, [None] * 3)
     stale_head, stale_listing, real_link = head.read_bytes(), files.listdir(str(head.parent)), files.link
 
-    def peers_compact_then_both_link(source: str, target: str) -> bool:
+    def peers_compact_then_both_link(source: str, target: str, *, epoch: bytes | None) -> bool:
         committed(OsFiles(lock_file), lock_file, root, [None] * 70)
         Path(root, "gen", f"{3:020d}").write_bytes(Snapshot(generation=3, writer=None, readers=frozenset()).encode())
         if witness == "listing":
             head.write_bytes(stale_head)
         else:
             mocker.patch.object(OsFiles, "listdir", autospec=True, return_value=stale_listing)
-        return real_link(source, target)
+        return real_link(source, target, epoch=epoch)
 
     mocker.patch.object(files, "link", autospec=True, side_effect=peers_compact_then_both_link)
     assert (
@@ -119,8 +119,8 @@ def test_a_record_refused_inside_the_window_keeps_its_slot(
     log.latest()
     real_link = files.link
 
-    def link_then_peers_commit(source: str, target: str) -> bool:
-        landed = real_link(source, target)
+    def link_then_peers_commit(source: str, target: str, *, epoch: bytes | None) -> bool:
+        landed = real_link(source, target, epoch=epoch)
         committed(OsFiles(lock_file), lock_file, root, [None])
         Path(root, "gen", f"{generation - 1:020d}").unlink(missing_ok=True)
         return landed
@@ -166,15 +166,15 @@ def test_a_cold_start_commit_rechecks_the_initialized_epoch(
     lock_file: str, files: OsFiles, root: str, mocker: MockerFixture
 ) -> None:
     files.prepare(root)
-    epoch = Path(root, "gen", "epoch")
-    epoch.write_bytes(b"")
+    epoch_file = Path(root, "gen", "epoch")
+    epoch_file.write_bytes(b"")
     log = GenerationLog(files, lock_file, root)
     assert log.latest().generation == 0
     link = files.link
 
-    def finish_epoch_after_link(source: str, target: str) -> bool:
-        landed = link(source, target)
-        epoch.write_bytes(f"{SECOND}\n".encode())
+    def finish_epoch_after_link(source: str, target: str, *, epoch: bytes | None) -> bool:
+        landed = link(source, target, epoch=epoch)
+        epoch_file.write_bytes(f"{SECOND}\n".encode())
         return landed
 
     mocker.patch.object(files, "link", autospec=True, side_effect=finish_epoch_after_link)
@@ -190,10 +190,10 @@ def test_a_replacement_log_keeps_its_writer_when_a_reader_stages_an_old_snapshot
     old = committed(files, lock_file, root, [None] * generation)
     create = files.create
 
-    def reset_then_create(path: str, data: bytes, *, durable: bool = False) -> tuple[int, int]:
+    def reset_then_create(path: str, data: bytes, *, epoch: bytes | None, durable: bool = False) -> bool:
         Path(root).rename(f"{root}.old")
         committed(OsFiles(lock_file), lock_file, root, [None, SECOND])
-        return create(path, data, durable=durable)
+        return create(path, data, epoch=epoch, durable=durable)
 
     mocker.patch.object(files, "create", autospec=True, side_effect=reset_then_create)
     stale = Snapshot(generation=generation + 1, writer=None, readers=frozenset({FIRST}))
@@ -211,10 +211,10 @@ def test_a_staged_snapshot_is_lost_when_its_directory_is_renamed(
     old = committed(files, lock_file, root, [None])
     link = files.link
 
-    def reset_then_link(source: str, target: str) -> bool:
+    def reset_then_link(source: str, target: str, *, epoch: bytes | None) -> bool:
         Path(root).rename(f"{root}.old")
         committed(OsFiles(lock_file), lock_file, root, [SECOND])
-        return link(source, target)
+        return link(source, target, epoch=epoch)
 
     mocker.patch.object(files, "link", autospec=True, side_effect=reset_then_link)
     assert not old.commit(Snapshot(generation=2, writer=None, readers=frozenset({FIRST})))
@@ -239,8 +239,8 @@ def test_a_late_head_rename_never_moves_head_back(
     log = committed(files, lock_file, root, [None])
     real_link = files.link
 
-    def link_then_peers_commit(source: str, target: str) -> bool:
-        landed = real_link(source, target)
+    def link_then_peers_commit(source: str, target: str, *, epoch: bytes | None) -> bool:
+        landed = real_link(source, target, epoch=epoch)
         committed(OsFiles(lock_file), lock_file, root, [None] * 3)
         return landed
 
@@ -270,9 +270,9 @@ def test_missing_directory_while_staging_head_stays_removed(
     log = committed(files, lock_file, root, [None])
     write_head = files.write_head
 
-    def remove_before_head(path: str, temporary: str, data: bytes) -> None:
+    def remove_before_head(path: str, temporary: str, data: bytes, *, epoch: bytes) -> None:
         Path(path).parent.rename(Path(root, "removed"))
-        write_head(path, temporary, data)
+        write_head(path, temporary, data, epoch=epoch)
 
     mocker.patch.object(files, "write_head", autospec=True, side_effect=remove_before_head)
     assert log.commit(Snapshot(generation=2, writer=FIRST, readers=frozenset()))
