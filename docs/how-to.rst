@@ -1273,11 +1273,11 @@ Windows refuses to rename or delete a file another process holds open, so a peer
 the previous holder's process exits and its handle closes. A holder that keeps running but stops refreshing keeps its
 marker on Windows, while Unix lets a peer reclaim it after ``lease_duration``.
 
-**Do not mix contracts on one path.** The two classes publish different records, and only one of them is safe to leave
-in front of a legacy contender. ``SoftFileLease`` writes a protocol 2 marker, which
-:class:`SoftFileLock <filelock.SoftFileLock>` reads as malformed and evicts once past its grace period, deleting a live
-lease. ``StrictSoftFileLock`` instead leaves a sentinel that a current ``SoftFileLock`` recognizes and preserves, so it
-blocks rather than breaking in. Only these combinations hold:
+**Do not mix contracts on one path.** The two classes publish different records, and an older legacy contender misreads
+both. ``SoftFileLease`` writes a protocol 2 marker, which a :class:`SoftFileLock <filelock.SoftFileLock>` before 4.4.0
+reads as malformed and evicts once past its grace period, deleting a live lease. ``StrictSoftFileLock`` instead leaves a
+sentinel that a current ``SoftFileLock`` recognizes and preserves, so it blocks rather than breaking in. Only these
+combinations hold:
 
 .. list-table:: Mutual exclusion between contenders
     :header-rows: 1
@@ -1293,7 +1293,10 @@ blocks rather than breaking in. Only these combinations hold:
         ``SoftFileLock`` misreads the sentinel and can break in. On POSIX, strict acquisition refuses a sentinel owned
         by another account under a sticky parent, since its owner could remove it during the hold.
     - - ``SoftFileLock`` with ``SoftFileLease``
-      - No. The legacy contender reads the protocol 2 marker as malformed and evicts it.
+      - Yes, from filelock 4.4.0 on and while the legacy contender's ``lifetime`` is ``None``: it waits, and reclaims
+        the marker only once its holder's process is provably gone, which a holder on another host never is. A
+        ``lifetime`` instead removes a marker its holder has not refreshed for that long, live or not. A pre-4.4.0
+        ``SoftFileLock`` reads the protocol 2 marker as malformed and evicts it.
     - - ``StrictSoftFileLock`` with ``SoftFileLease``
       - The lease waits out a strict holder, but a strict contender never reclaims an expired lease.
 

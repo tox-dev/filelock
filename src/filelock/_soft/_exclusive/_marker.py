@@ -8,8 +8,8 @@ import os
 from contextlib import suppress
 
 from filelock._core import override
-from filelock._filesystem import pin_inode, write_all
-from filelock._identity import host_name, owner_is_current_process, owner_is_stale, process_start_token
+from filelock._filesystem import write_all
+from filelock._identity import host_name, owner_is_current_process, process_start_token
 from filelock._soft import OwnerMode, OwnerRecord, encode_marker, parse_marker, read_lock_file
 
 from ._lock import SoftFileLock
@@ -47,35 +47,6 @@ class MarkerSoftFileLock(SoftFileLock):
     def force_break(self) -> None:
         """Remove the marker. A live holder can continue working after a forced break."""
         self.break_lock()
-
-    @override
-    def _try_break_stale_lock(self) -> None:
-        with suppress(OSError, ValueError), pin_inode(self._lock_path) as pinned:
-            content, marker = read_lock_file(self._lock_path)
-            owner: OwnerRecord | None
-            if pinned not in {None, marker.st_ino}:  # pragma: win32 no cover  # Windows pins nothing
-                return  # replaced before the read, so nothing keeps the number read from reuse
-            if (owner := parse_marker(content)) is None:
-                super()._try_break_stale_lock()
-            elif owner.mode != "unknown" and owner_is_stale(owner.pid, owner.hostname, owner.start):
-                self._take_over(marker, owner.pid)
-
-    @classmethod
-    @override
-    def _recorded_holder(cls, content: str | None) -> tuple[int, str] | None:
-        if (owner := parse_marker(content)) is not None:
-            return owner.pid, owner.hostname
-        return super()._recorded_holder(content)
-
-    @classmethod
-    @override
-    def _marker_is_live(cls, content: str | None, breaker_pid: int) -> bool:  # pragma: win32 no cover
-        if (owner := parse_marker(content)) is None:
-            return super()._marker_is_live(content, breaker_pid)
-        return owner.mode == "unknown" or (
-            (owner.pid != breaker_pid or owner.hostname != host_name())
-            and not owner_is_stale(owner.pid, owner.hostname, owner.start)
-        )
 
     @override
     def _write_lock_info(self, fd: int) -> None:

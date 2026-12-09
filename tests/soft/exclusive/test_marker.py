@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 import filelock._soft._exclusive._marker  # simplint: ignore[private-import-path]  # tests internal behavior
-from filelock import MarkerSoftFileLock, OwnerRecord, SoftFileLease, Timeout
+from filelock import MarkerSoftFileLock, OwnerRecord, SoftFileLease, SoftFileLock, Timeout
 from filelock._identity import host_name, process_start_token
 from filelock._soft import MALFORMED_LOCK_AGE_THRESHOLD, encode_marker
 from tests.capability_marks import NEEDS_STALE_RECLAIM
@@ -177,6 +177,21 @@ def test_marker_lock_preserves_live_records(marker: Path, mode: str) -> None:
     os.utime(marker, (0, 0))
     with pytest.raises(Timeout):
         MarkerSoftFileLock(marker, timeout=0.1).acquire()
+
+
+@pytest.mark.usefixtures("unchanged_past_grace")
+def test_soft_lock_preserves_a_live_protocol_2_record(marker: Path) -> None:
+    # A plain contender publishes protocol 1, yet must not take this record for a marker still being written.
+    with MarkerSoftFileLock(marker):
+        record: Final[str] = marker.read_text(encoding="utf-8")
+    marker.write_text(record, encoding="utf-8")
+    lock: Final[SoftFileLock] = SoftFileLock(marker)
+
+    for _ in range(3):
+        with pytest.raises(Timeout):
+            lock.acquire(blocking=False)
+
+    assert marker.read_text(encoding="utf-8") == record
 
 
 @pytest.mark.timeout(_PROCESS_DEADLINE * 2)

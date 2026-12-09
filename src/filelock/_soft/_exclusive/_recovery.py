@@ -37,6 +37,7 @@ from filelock._soft import (
     MALFORMED_LOCK_AGE_THRESHOLD,
     STRICT_SOFT_SENTINEL_RECORD,
     parse_lock_holder,
+    parse_marker,
     read_lock_file,
 )
 
@@ -69,6 +70,11 @@ class MarkerRecovery(MarkerPublication):
             # Older holders leave empty markers throughout their hold.
             if content == RECORDLESS_MARKER:
                 return
+            # A protocol 2 marker is a sibling lock's finished record, not one still being written.
+            if (owner := parse_marker(content)) is not None:
+                if owner.mode != "unknown" and owner_is_stale(owner.pid, owner.hostname, owner.start):
+                    self._take_over(marker, owner.pid)
+                return
             holder = parse_lock_holder(content)
 
             if holder is None:
@@ -79,15 +85,6 @@ class MarkerRecovery(MarkerPublication):
 
             if owner_is_stale(*holder):
                 self._take_over(marker, holder[0])
-
-    def _marker_unchanged_for(self, marker: os.stat_result) -> float:
-        # A peer can recreate a marker with the same inode and mtime.
-        now: Final[float] = time.monotonic()
-        key: Final[tuple[float, int, int]] = marker.st_mtime, marker.st_ino, marker.st_ctime_ns
-        if (seen := self._marker_seen) is None or seen[0] != key:
-            self._marker_seen = key, now
-            return 0.0
-        return now - seen[1]
 
     def _take_over(self, marker: os.stat_result, breaker_pid: int | None) -> None:
         # Atomic exchange keeps a marker at the lock path throughout takeover.
@@ -212,6 +209,11 @@ class MarkerRecovery(MarkerPublication):
         if content == RECORDLESS_MARKER:
             # A pre-3.22 holder keeps its marker empty until release.
             return True
+        if (owner := parse_marker(content)) is not None:
+            return owner.mode == "unknown" or (
+                (owner.pid != breaker_pid or owner.hostname != host_name())
+                and not owner_is_stale(owner.pid, owner.hostname, owner.start)
+            )
         # Another host can have a live holder with the same PID as our breaker.
         return (
             (holder := parse_lock_holder(content)) is not None
@@ -241,6 +243,15 @@ class MarkerRecovery(MarkerPublication):
             finally:
                 os.close(fd)
 
+    def _marker_unchanged_for(self, marker: os.stat_result) -> float:
+        # A peer can recreate a marker with the same inode and mtime.
+        now: Final[float] = time.monotonic()
+        key: Final[tuple[float, int, int]] = marker.st_mtime, marker.st_ino, marker.st_ctime_ns
+        if (seen := self._marker_seen) is None or seen[0] != key:
+            self._marker_seen = key, now
+            return 0.0
+        return now - seen[1]
+
     @override
     def _try_break_expired_lock(self) -> None:
         if (lifetime := self._context.lifetime) is None:
@@ -254,6 +265,8 @@ class MarkerRecovery(MarkerPublication):
 
     @classmethod
     def _recorded_holder(cls, content: str | None) -> tuple[int, str] | None:
+        if (owner := parse_marker(content)) is not None:
+            return owner.pid, owner.hostname
         return None if (holder := parse_lock_holder(content)) is None else holder[:2]
 
 

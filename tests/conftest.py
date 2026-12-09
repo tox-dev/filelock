@@ -217,6 +217,7 @@ STALE_BREAKERS: Final[pytest.MarkDecorator] = pytest.mark.parametrize(
     ("lock_type", "record"),
     [
         pytest.param(SoftFileLock, DEAD_HOLDER, id="soft"),
+        pytest.param(SoftFileLock, DEAD_OWNER, id="soft-protocol-2"),
         pytest.param(MarkerSoftFileLock, DEAD_OWNER, id="marker"),
         pytest.param(SoftFileLease, DEAD_OWNER, id="lease"),
     ],
