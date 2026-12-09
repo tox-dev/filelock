@@ -55,11 +55,12 @@ class SoftFileLock(MarkerRecovery):
             if content == RECORDLESS_MARKER:
                 return "an owner that recorded no PID (a filelock release before 3.22, or one still writing its record)"
             if (holder := self._recorded_holder(content)) and holder[1] != host_name():
-                directory = Path(self._lock_path).parent
                 # Another account can rename one of the caller's files here, so its content stays out of the message.
-                if writable_by_other_accounts(directory.stat()):  # pragma: win32 no cover
-                    reason = f"PID and host not quoted because other accounts can write '{directory}'"
-                    return f"the owner recorded in '{self._lock_path}' ({reason})"
+                if writable_by_other_accounts(Path(self._lock_path).parent.stat()):  # pragma: win32 no cover
+                    # Spell it as the caller spelled the lock, which the message already quotes.
+                    directory = Path(self.lock_file).parent
+                    reason = f"PID and host not quoted because '{directory}' is not private to this account"
+                    return f"the owner recorded in '{self.lock_file}' ({reason})"
                 return f"pid {holder[0]} on {describe_host_name(holder[1])}"
         return None
 

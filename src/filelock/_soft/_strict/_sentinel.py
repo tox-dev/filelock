@@ -156,7 +156,7 @@ def _describe_soft_marker(content: str, path: Path, *, linked: bool) -> tuple[_O
         return "unparsable", "a file that is neither the sentinel nor a soft-lock marker it can parse"
     # Another account can rename one of the owner's files here. This host's own name and a PID quote nothing from it.
     if hostname != host_name() and writable_by_other_accounts(path.parent.stat()):  # pragma: win32 no cover
-        reason = f"PID and host are not quoted because other accounts can write '{path.parent}'"
+        reason = f"PID and host are not quoted because '{path.parent}' is not private to this account"
         return "held", f"a soft-lock marker at '{path}' for another host, whose {reason}"
     shown = describe_host_name(hostname)
     if owner_is_stale(pid, hostname, start):

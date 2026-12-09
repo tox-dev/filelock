@@ -29,10 +29,8 @@ DEAD_PID: Final[int] = 2**22 + 1
 
 
 def unquoted_holder_timeout(lock_path: Path) -> str:  # pragma: needs file-mode
-    # The lock names the marker by its canonical path, which differs where a parent is a symlink, as /tmp on macOS.
-    marker = lock_path.resolve()
-    reason = f"PID and host not quoted because other accounts can write '{marker.parent}'"
-    holder = f"the owner recorded in '{marker}' ({reason})"
+    reason = f"PID and host not quoted because '{lock_path.parent}' is not private to this account"
+    holder = f"the owner recorded in '{lock_path}' ({reason})"
     return f"The file lock '{lock_path}' could not be acquired. It is held by {holder}, which this host cannot probe."
 
 

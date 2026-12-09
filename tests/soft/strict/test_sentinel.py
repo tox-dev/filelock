@@ -336,7 +336,7 @@ def test_strict_soft_lock_path_occupant_leaves_out_another_host_where_others_can
 
 def _unquoted_occupant(lock_path: Path) -> str:  # pragma: needs file-mode
     marker = lock_path.resolve()
-    reason = f"PID and host are not quoted because other accounts can write '{marker.parent}'"
+    reason = f"PID and host are not quoted because '{marker.parent}' is not private to this account"
     return f"a soft-lock marker at '{marker}' for another host, whose {reason}"
 
 

@@ -134,6 +134,7 @@ _OTHER_HOST_HOLDERS: Final[pytest.MarkDecorator] = pytest.mark.parametrize(
     ("lock_type", "record"),
     [
         pytest.param(SoftFileLock, "123456\nSECRET-LINE\n", id="soft"),
+        pytest.param(SoftFileLock, f"123456\n{HOST}SECRET-LINE\n", id="soft-this-host-prefix"),
         pytest.param(MarkerSoftFileLock, "filelock/2\npid=123456\nhost=SECRET-LINE\nmode=exclusive\n", id="marker"),
     ],
 )

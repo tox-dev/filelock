@@ -502,8 +502,9 @@ The defense differs by platform:
   directory. Removing the lock file clears the refusal.
 
   The check reads the directory's owner and mode bits: it also fires for a group-writable directory whose group holds
-  only you, and it misses write access granted only through an ACL. Keep callback lock files in a directory only you
-  can write, where a hard-linked lock file is locked as found. A file renamed to the lock path can have a single link.
+  only you. A POSIX ACL entry on Linux shows in the group bits ``stat`` reports, so the check sees it, but it misses
+  write access granted only through an NFSv4 or macOS ACL. Keep callback lock files in a directory only you can write,
+  where a hard-linked lock file is locked as found. A file renamed to the lock path can have a single link.
 - Windows has no ``O_NOFOLLOW``. :class:`WindowsFileLock <filelock.WindowsFileLock>` opens the file without following
   reparse points and rejects a symlink or junction by inspecting the handle it locks, so a swap between check and use
   cannot redirect it. Only the last path component is guarded; the lock directory must not be writable by untrusted
@@ -516,11 +517,14 @@ The defense differs by platform:
   for a marker with another hard link, which may be one of your files that another account linked there.
 
   Where another account can write the lock's directory, that account can also rename one of your files to the lock
-  path, leaving it a single link. There the :class:`~filelock.Timeout` message and :attr:`lock_path_occupant
-  <filelock.StrictSoftFileLock.lock_path_occupant>` name the path of a marker recorded on another host instead of its
-  PID and host; read the file to see its record. A marker recorded on this host keeps its PID and host, and
-  ``pid`` still returns the recorded PID. The check reads the directory's owner and mode bits, as the ``on_acquired``
-  check above does. Windows grants directory access through ACLs, so there both keep naming the recorded holder.
+  path, leaving it a single link. Unless the directory is private to you, the :class:`~filelock.Timeout` message and
+  :attr:`lock_path_occupant <filelock.StrictSoftFileLock.lock_path_occupant>` name the path of a marker recorded on
+  another host instead of its PID and host; read the file to see its record. A marker recorded on this host keeps its
+  PID and host, and ``pid`` still returns the recorded PID. The directory counts as private when you or root own it
+  and neither its group nor others can write it, the same owner and mode bit check as for ``on_acquired`` above. Only
+  the lock's own directory is checked, not its ancestors. A group-writable directory counts as shared even when its
+  group holds only you, which is every directory you create under a ``umask`` of ``002``. Windows grants directory
+  access through ACLs, so there both keep naming the recorded holder.
 - :class:`StrictSoftFileLock <filelock.StrictSoftFileLock>` opens ``<path>.filelock`` with ``O_NOFOLLOW`` and reaches
   ``claims`` relative to that descriptor on platforms that support ``dir_fd``. A symlink swapped in for either
   directory after the check cannot redirect where claims are created, listed or removed. Outside Windows, it checks
