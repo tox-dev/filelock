@@ -4,6 +4,7 @@ import os
 import re
 import subprocess  # ruff:ignore[suspicious-subprocess-import]  # only fixed-argument, no-shell runs below
 import sys
+import tempfile
 from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
@@ -161,19 +162,23 @@ def test_read_write_lock_refuses_a_database_of_another_account(  # pragma: needs
 @pytest.mark.requires_hard_links  # pragma: needs hard-link
 @NEEDS_FOREIGN_STICKY_TMP
 def test_read_write_lock_checks_owner_of_reused_probe(  # pragma: needs foreign-sticky-tmp
-    tmp_path: Path, lock_path_in_shared_tmp: Path, mocker: MockerFixture
+    lock_path_in_shared_tmp: Path, mocker: MockerFixture
 ) -> None:
-    source = tmp_path / "source.db"
-    source.touch()
-    os.link(source, lock_path_in_shared_tmp)
-    first = ReadWriteLock(source, is_singleton=False)
-    second = ReadWriteLock(source, is_singleton=False)
-    with first.read_lock():
-        with second.read_lock():
-            pass
-        mocker.patch("filelock._sqlite._connection.foreign_owner", autospec=True, return_value=source.stat().st_uid + 1)
-        with pytest.raises(PermissionError, match="not to this process's account"):
-            ReadWriteLock(lock_path_in_shared_tmp, is_singleton=False)
+    # A hard link cannot cross filesystems, so the source goes under the link's directory, not pytest's tmp_path.
+    with tempfile.TemporaryDirectory(dir=lock_path_in_shared_tmp.parent) as private:
+        source = Path(private, "source.db")
+        source.touch()
+        os.link(source, lock_path_in_shared_tmp)
+        first = ReadWriteLock(source, is_singleton=False)
+        second = ReadWriteLock(source, is_singleton=False)
+        with first.read_lock():
+            with second.read_lock():
+                pass
+            mocker.patch(
+                "filelock._sqlite._connection.foreign_owner", autospec=True, return_value=source.stat().st_uid + 1
+            )
+            with pytest.raises(PermissionError, match="not to this process's account"):
+                ReadWriteLock(lock_path_in_shared_tmp, is_singleton=False)
 
 
 @pytest.mark.skipif(sys.platform not in {"linux", "android"}, reason="ownership proof uses Linux procfs")
