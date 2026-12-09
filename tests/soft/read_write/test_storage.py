@@ -55,18 +55,21 @@ def test_open_other_errors_propagate(
         call(OsFiles(str(tmp_path / "x.lock")), str(tmp_path / "absent"))
 
 
-def test_read_non_regular_file_is_empty(tmp_path: Path) -> None:
+@pytest.mark.skipif(not CAPABILITIES["fifo"], reason="needs os.mkfifo")
+def test_read_non_regular_file_is_empty(tmp_path: Path) -> None:  # pragma: needs fifo
+    # Keep the non-regular target inside the prepared protocol tree so read() never walks out to `/`, which can be
+    # sticky and group-writable in isolated build roots.
     files = OsFiles(str(tmp_path / "x.lock"))
-    if CAPABILITIES["fifo"]:  # pragma: needs fifo
-        # Keep the non-regular target inside the prepared protocol tree so read() never walks out to `/`, which can be
-        # sticky and group-writable in isolated build roots.
-        files.prepare(root := str(tmp_path / "x.lock.rw"))
-        assert sys.platform != "win32"  # skipped there; narrows os.mkfifo for the type checker
-        os.mkfifo(target := Path(root, "holders", "fifo"))
-        assert files.read(str(target)) == b""
-        return
+    files.prepare(root := str(tmp_path / "x.lock.rw"))
+    assert sys.platform != "win32"  # skipped there; narrows os.mkfifo for the type checker
+    os.mkfifo(target := Path(root, "holders", "fifo"))
+    assert files.read(str(target)) == b""
+
+
+@pytest.mark.skipif(CAPABILITIES["fifo"], reason="covered by FIFO test where os.mkfifo is available")
+def test_read_non_regular_file_is_empty_without_fifo(tmp_path: Path) -> None:  # pragma: lacks fifo
     # The null device provides a non-regular file where FIFOs are unavailable.
-    assert files.read(os.devnull) == b""  # pragma: lacks fifo
+    assert OsFiles(str(tmp_path / "x.lock")).read(os.devnull) == b""
 
 
 def test_create_rolls_back_a_failed_write(tmp_path: Path, mocker: MockerFixture) -> None:
