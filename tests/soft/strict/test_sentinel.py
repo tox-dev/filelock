@@ -308,7 +308,7 @@ def test_strict_soft_hard_linked_lock_path_hides_its_content(tmp_path: Path) -> 
     (private := tmp_path / "private.dat").write_text("123456\nSECRET\n", encoding="ascii")
     (lock_path := tmp_path / "resource.lock").hardlink_to(private)
     lock = StrictSoftFileLock(lock_path, timeout=0)
-    found = "a file with another name, which it does not read as a marker"
+    found = "a file with another hard link, which it does not read as a marker"
 
     with pytest.raises(SoftFileLockProtocolError, match=f"found {found}$"):
         lock.acquire()

@@ -119,8 +119,10 @@ def inspect_lock_path(path: Path) -> _LockPathInspection:
         return _LockPathInspection(None, "damaged", f"a file it cannot read ({error.strerror or error})")
     if record == _LEGACY_SENTINEL:
         return _LockPathInspection(fd, "sentinel", "the strict sentinel")
-    linked = os.fstat(fd).st_nlink > 1
-    os.close(fd)
+    try:
+        linked = os.fstat(fd).st_nlink > 1
+    finally:
+        os.close(fd)
     return _LockPathInspection(None, *_describe_soft_marker(record.decode("utf-8", errors="replace"), linked=linked))
 
 
@@ -133,7 +135,7 @@ class _LockPathInspection(NamedTuple):
 def _describe_soft_marker(content: str, *, linked: bool) -> tuple[_OccupantState, str]:
     # Another account may have linked one of the owner's files here, so its content is not quoted.
     if linked:
-        return "damaged", "a file with another name, which it does not read as a marker"
+        return "damaged", "a file with another hard link, which it does not read as a marker"
     # An inferred owner death cannot authorize removing a strict claim.
     if (record := parse_marker(content)) is not None:
         pid, hostname, start = record.pid, record.hostname, record.start

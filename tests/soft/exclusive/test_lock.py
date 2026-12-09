@@ -40,6 +40,13 @@ def test_pid(lock_path: Path, content: bytes, expected: int | None) -> None:
     assert SoftFileLock(lock_path).pid == expected
 
 
+@pytest.mark.requires_hard_links  # pragma: needs hard-link
+def test_pid_of_a_hard_linked_marker(tmp_path: Path, lock_path: Path) -> None:
+    (private := tmp_path / "private.dat").write_text("123456\nSECRET\n", encoding="ascii")
+    lock_path.hardlink_to(private)
+    assert SoftFileLock(lock_path).pid is None
+
+
 def test_pid_while_locked(lock_path: Path) -> None:
     lock = SoftFileLock(lock_path)
     with lock:

@@ -113,7 +113,7 @@ def test_timeout_escapes_a_holder_hostname_outside_the_grammar(
     assert f"held by pid {DEAD_PID} on other?1b[2K?1b[1A?7fhost, which this host cannot" in str(caught.value)
 
 
-@pytest.mark.requires_hard_links
+@pytest.mark.requires_hard_links  # pragma: needs hard-link
 @pytest.mark.parametrize(
     "lock_type", [pytest.param(SoftFileLock, id="soft"), pytest.param(MarkerSoftFileLock, id="marker")]
 )

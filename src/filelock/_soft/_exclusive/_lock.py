@@ -29,7 +29,9 @@ class SoftFileLock(MarkerRecovery):
     def pid(self) -> int | None:
         """The PID recorded in the marker, or ``None`` if it is missing or unreadable."""
         with suppress(OSError, ValueError):
-            if (holder := parse_lock_holder(read_lock_file(self._lock_path)[0])) is not None:
+            content, marker = read_lock_file(self._lock_path)
+            # Another account may have linked one of the caller's files here, so it records no holder.
+            if marker.st_nlink == 1 and (holder := parse_lock_holder(content)) is not None:
                 return holder[0]
         return None
 
@@ -47,7 +49,7 @@ class SoftFileLock(MarkerRecovery):
         with suppress(OSError, ValueError):
             content, marker = read_lock_file(self._lock_path)
             # Another account may have linked one of the caller's files here, so its content stays out of the message.
-            if marker.st_nlink > 1:
+            if marker.st_nlink > 1:  # pragma: needs hard-link
                 return None
             if content == RECORDLESS_MARKER:
                 return "an owner that recorded no PID (a filelock release before 3.22, or one still writing its record)"
