@@ -6,6 +6,60 @@
 
 .. towncrier release notes start
 
+.. _release-4-4-0:
+
+********************
+ 4.4.0 (2026-12-09)
+********************
+
+.. _release-4-4-0-added:
+
+Added
+=====
+
+- Entering the result of ``await lock.acquire()`` on an asyncio lock, and that result's ``lock`` attribute, are now
+  typed as the lock's own class, such as :class:`~filelock.AsyncSoftFileLock`, instead of
+  :class:`~filelock.BaseAsyncFileLock`, matching the synchronous :class:`~filelock.AcquireReturnProxy` (:pr:`1155`) by
+  :user:`arod19` and :user:`gaborbernat`.
+
+.. _release-4-4-0-changes:
+
+Changes
+=======
+
+- A :class:`~filelock.SoftFileLock` can now share a path with a :class:`~filelock.MarkerSoftFileLock` or
+  :class:`~filelock.SoftFileLease`: it waits for their live holder until the owner is proven gone or its own
+  ``lifetime`` expires the marker, instead of evicting it after two seconds while both processes held the lock
+  (:pr:`1156`) by :user:`radhika1314` and :user:`gaborbernat`.
+
+.. _release-4-4-0-fixed:
+
+Fixed
+=====
+
+- :class:`~filelock.ReadWriteLock` and :class:`~filelock.AsyncReadWriteLock` now create a missing parent directory of
+  the lock database, like :class:`~filelock.FileLock`, instead of raising :class:`FileNotFoundError` (:pr:`1153`) by
+  :user:`YouKnowChatta` and :user:`gaborbernat`.
+- :class:`~filelock.ReadWriteLock` clamps a finite timeout too large to express in milliseconds, such as
+  ``sys.float_info.max``, to SQLite's longest busy timeout instead of raising :class:`OverflowError` (:pr:`1166`) by
+  :user:`pacocartones`.
+- After a compromised hold of :class:`~filelock.AsyncSoftReadWriteLock` is released or closed through the shared
+  :class:`~filelock.SoftReadWriteLock` singleton, the next async acquire takes a fresh hold, or reports the lock closed,
+  instead of reporting the released hold as lost every time (:pr:`1162`) by :user:`TranHoaiPhu` and :user:`gaborbernat`.
+- On Linux, ``ReadWriteLock`` and ``AsyncReadWriteLock`` no longer refuse their own database in a sticky directory when
+  the process runs as the kernel's overflow UID, such as 65534, or that setting can't be read (:pr:`1170`) by
+  :user:`gaborbernat` and :user:`perfloop-agent`.
+- Releasing a :class:`~filelock.SoftReadWriteLock` or :class:`~filelock.AsyncSoftReadWriteLock` no longer raises
+  :class:`~filelock.SoftFileLockProtocolError` after one withdrawal attempt stalls past ``stale_threshold`` while a peer
+  wins, or when a peer evicts the holder during that attempt; it raises only when peers keep winning. Acquiring retries
+  the same way (:pr:`1172`) by :user:`gaborbernat`.
+- When an async read-write lock fails to release at the end of an ``async with`` block that raised, the block's
+  exception now stays in the release error's context chain for :class:`~filelock.AsyncSoftReadWriteLock` and the
+  ``acquire_read()`` / ``acquire_write()`` proxies too (:pr:`1158`) by :user:`TranHoaiPhu` and :user:`gaborbernat`.
+- ``release(force=True)`` on :class:`~filelock.AsyncReadWriteLock` or :class:`~filelock.AsyncSoftReadWriteLock` now
+  returns, as documented, after the shared synchronous singleton released or closed the hold, instead of raising
+  :class:`RuntimeError` (:pr:`1163`) by :user:`TranHoaiPhu` and :user:`gaborbernat`.
+
 .. _release-4-3-3:
 
 ********************
