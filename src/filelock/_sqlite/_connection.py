@@ -138,7 +138,9 @@ def _connect_through_descriptor(  # pragma: win32 no cover
         if (probe := PROBE_DESCRIPTORS.adopt(database, claimed)) is None:
             probe = PROBE_DESCRIPTORS.retain(_open_lock_database(database), claimed)
         # A reused probe may now be reached through a sticky directory owned by another account.
-        foreign: Final[int | None] = foreign_owner(os.fstat(probe.fd), pathlib.Path(database).parent.stat())
+        foreign: Final[int | None] = foreign_owner(
+            os.fstat(probe.fd), pathlib.Path(database).parent.stat(), fd=probe.fd
+        )
         if foreign is not None:  # pragma: needs foreign-sticky-tmp
             reason = f"lock database belongs to uid {foreign}, not to this process's account or the directory's owner"
             raise PermissionError(EACCES, reason, database)

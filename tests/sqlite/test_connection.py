@@ -14,7 +14,7 @@ from capabilities import CAPABILITIES
 pytest.importorskip("sqlite3")
 import sqlite3
 
-from filelock import ReadWriteLock
+from filelock import ReadWriteLock, Timeout
 from filelock._sqlite._connection import ForkSafeConnection
 from tests.capability_marks import (
     NEEDS_FIFO,
@@ -174,6 +174,20 @@ def test_read_write_lock_checks_owner_of_reused_probe(  # pragma: needs foreign-
         mocker.patch("filelock._sqlite._connection.foreign_owner", autospec=True, return_value=source.stat().st_uid + 1)
         with pytest.raises(PermissionError, match="not to this process's account"):
             ReadWriteLock(lock_path_in_shared_tmp, is_singleton=False)
+
+
+@pytest.mark.skipif(sys.platform not in {"linux", "android"}, reason="ownership proof uses Linux procfs")
+def test_read_write_lock_with_mapped_overflow_uid(  # pragma: win32 no cover  # pragma: darwin no cover
+    sticky_dir_with_mapped_owner: Path,
+) -> None:
+    path = sticky_dir_with_mapped_owner / "lock.db"
+    with closing(ReadWriteLock(path, is_singleton=False)) as lock, lock.read_lock():
+        # The second reader leaves its probe idle beside the holder, and the third reuses it.
+        for _ in range(2):
+            with closing(ReadWriteLock(path, is_singleton=False)) as reader, reader.read_lock():
+                pass
+        with closing(ReadWriteLock(path, is_singleton=False)) as writer, pytest.raises(Timeout):
+            writer.acquire_write(timeout=0)
 
 
 def test_read_write_lock_refuses_a_wal_database(lock_file: str) -> None:
