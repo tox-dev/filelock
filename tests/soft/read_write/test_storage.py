@@ -306,6 +306,21 @@ def test_prepare_checks_the_directories_once_unless_forced(tmp_path: Path, mocke
     assert ensure.call_count == 2
 
 
+def test_prepare_skips_a_record_removed_during_the_check(tmp_path: Path, mocker: MockerFixture) -> None:
+    # A peer can compact a record between the listing and the read.
+    (root := tmp_path / "x.lock.rw" / "gen").mkdir(parents=True)
+    (root / f"{1:020d}").write_bytes(b"compacted")
+    read = OsFiles.read
+
+    def compacted_first(files: OsFiles, path: str) -> bytes | None:
+        Path(path).unlink(missing_ok=True)
+        return read(files, path)
+
+    mocker.patch.object(OsFiles, "read", autospec=True, side_effect=compacted_first)
+    OsFiles(str(tmp_path / "x.lock")).prepare(str(root.parent))
+    assert sorted(path.name for path in root.parent.iterdir()) == ["gen", "holders"]
+
+
 def test_prepare_creates_missing_parents(tmp_path: Path) -> None:
     root = str(tmp_path / "nested" / "deeper" / "x.lock.rw")
     OsFiles(str(tmp_path / "nested" / "deeper" / "x.lock")).prepare(root)

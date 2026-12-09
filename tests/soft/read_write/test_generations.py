@@ -90,6 +90,21 @@ def test_an_epoch_a_peer_created_first_is_adopted(
     assert log.commit(Snapshot(generation=1, writer=FIRST, readers=frozenset()))
 
 
+@pytest.mark.requires_hard_links
+def test_a_record_published_before_the_epoch_is_kept(lock_file: str, files: OsFiles, root: str) -> None:
+    # A participant that read the log while gen/ was missing has no epoch to compare after a peer recreates it.
+    files.prepare(root)
+    Path(root, "gen").rmdir()
+    log = GenerationLog(files, lock_file, root)
+    assert log.latest() == Snapshot(generation=0, writer=None, readers=frozenset())
+    files.prepare(root, force=True)
+    assert log.commit(Snapshot(generation=1, writer=FIRST, readers=frozenset()))
+    assert not Path(root, "gen", "epoch").exists()
+    assert GenerationLog(OsFiles(lock_file), lock_file, root).latest() == Snapshot(
+        generation=1, writer=FIRST, readers=frozenset()
+    )
+
+
 def test_an_empty_log_reads_as_empty_again(lock_file: str, files: OsFiles, root: str) -> None:
     # An empty log has no gen/0.
     files.prepare(root)
@@ -135,6 +150,7 @@ def test_malformed_generation_raises(lock_file: str, files: OsFiles, root: str) 
 
 def test_non_ascii_digit_generation_name_is_ignored(lock_file: str, files: OsFiles, root: str) -> None:
     files.prepare(root)
+    GenerationLog(files, lock_file, root).latest()
     Path(root, "gen", f"{1:020d}").write_bytes(Snapshot(generation=1, writer=FIRST, readers=frozenset()).encode())
     Path(root, "gen", "²" * 20).write_bytes(b"not a generation")
     assert GenerationLog(files, lock_file, root).latest() == Snapshot(generation=1, writer=FIRST, readers=frozenset())
@@ -173,6 +189,7 @@ def test_a_listing_naming_only_compacted_generations_fails_closed(
 ) -> None:
     # Treating a stale listing as empty would fork the generation sequence.
     files.prepare(root)
+    GenerationLog(files, lock_file, root).latest()
     mocker.patch.object(OsFiles, "listdir", return_value=[f"{generation:020d}" for generation in (4, 5)], autospec=True)
     with pytest.raises(SoftFileLockProtocolError, match="names no readable snapshot"):
         GenerationLog(files, lock_file, root).latest()

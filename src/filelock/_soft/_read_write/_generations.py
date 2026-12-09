@@ -19,18 +19,21 @@ from typing import Final
 from filelock import SoftFileLockProtocolError
 
 from ._storage import (
+    EPOCH_RECORD,
+    GENERATION_DIGITS,
     GENERATIONS_DIRECTORY,
+    HEAD_RECORD,
     HOUSEKEEPING_BATCH,
     MAX_LISTED_NAMES,
     MAX_RECORD_SIZE,
     PROTOCOL,
     TEMPORARY_PREFIX,
     RecordFiles,
+    is_generation_name,
     is_token,
     new_token,
 )
 
-_GENERATION_DIGITS: Final[int] = 20
 _RETAINED_GENERATIONS: Final[int] = 64
 
 
@@ -39,8 +42,8 @@ class GenerationLog:
         self._files = files
         self.lock_file = lock_file
         self._directory = Path(root, GENERATIONS_DIRECTORY)
-        self._epoch_path = str(self._directory / "epoch")
-        self._head_path = str(self._directory / "HEAD")
+        self._epoch_path = str(self._directory / EPOCH_RECORD)
+        self._head_path = str(self._directory / HEAD_RECORD)
         self._epoch: bytes | None = None
         self._latest: Snapshot | None = None
 
@@ -70,6 +73,8 @@ class GenerationLog:
 
     def _incarnation(self) -> bytes | None:
         if (epoch := self._files.read(self._epoch_path)) is None:
+            # The tree may have been replaced since this lock last prepared it.
+            self._files.refuse_foreign_tree(str(self._directory.parent))
             # Exclusive creation works without hard links. A partial epoch forces the next commit to retry.
             try:
                 self._files.create(self._epoch_path, f"{new_token()}\n".encode("ascii"), durable=True)
@@ -86,7 +91,7 @@ class GenerationLog:
         # Keeping the reader window contiguous lets a missing generation end a probe.
         del listed[HOUSEKEEPING_BATCH:-_RETAINED_GENERATIONS]
         for generation in listed[:-_RETAINED_GENERATIONS]:
-            self._files.unlink(self._path(generation), witness=self._path(listed[-1]))
+            self._files.unlink(self._path(generation), witnesses=self._witnesses(listed[-1]))
         return listed[-_RETAINED_GENERATIONS:]
 
     def _listed(self) -> list[int]:
@@ -94,17 +99,18 @@ class GenerationLog:
             raise GenerationListingOverflowError(
                 self.lock_file, None, f"generation log holds more than {MAX_LISTED_NAMES} names"
             )
-        # Superscripts pass isdigit() but fail int(), and fullwidth digits would alias ASCII names.
-        return sorted(
-            int(name) for name in names if len(name) == _GENERATION_DIGITS and name.isascii() and name.isdigit()
-        )
+        return sorted(int(name) for name in names if is_generation_name(name))
 
     def _path(self, generation: int) -> str:
         return str(self._directory / self._name(generation))
 
     @staticmethod
     def _name(generation: int) -> str:
-        return f"{generation:0{_GENERATION_DIGITS}d}"
+        return f"{generation:0{GENERATION_DIGITS}d}"
+
+    def _witnesses(self, newest: int) -> tuple[str, str]:
+        # A tree swapped in after the epoch check has no epoch beside the records it would lose.
+        return self._path(newest), self._epoch_path
 
     def _head_generation(self) -> int | None:
         # A crash can tear HEAD because it is only a hint. Readers verify its target.
@@ -164,7 +170,7 @@ class GenerationLog:
             # Another log may now use this generation number.
             return False
         if newest - successor.generation >= _RETAINED_GENERATIONS:
-            self._files.unlink(self._path(successor.generation), witness=self._path(newest))
+            self._files.unlink(self._path(successor.generation), witnesses=self._witnesses(newest))
             return False
         if not extends:
             # A peer may have extended the record, so only compaction can free its slot.
@@ -214,7 +220,7 @@ class GenerationLog:
                 # Listings can prune a larger backlog without leaving a gap.
                 return
         for generation in range(oldest, expired + 1):
-            self._files.unlink(self._path(generation), witness=self._path(newest))
+            self._files.unlink(self._path(generation), witnesses=self._witnesses(newest))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -256,7 +262,7 @@ def parse_snapshot(data: bytes) -> Snapshot | None:
         if (
             key == "generation"
             and generation is None
-            and len(value) <= _GENERATION_DIGITS
+            and len(value) <= GENERATION_DIGITS
             and value.isdigit()
             and str(int(value)) == value
         ):

@@ -47,6 +47,25 @@ def test_a_listing_removes_old_generations_a_batch_at_a_time(
 
 
 @pytest.mark.requires_hard_links
+def test_a_listing_removes_nothing_once_the_epoch_is_gone(
+    lock_file: str, files: OsFiles, root: str, mocker: MockerFixture
+) -> None:
+    # A directory renamed into place after the epoch check has no epoch, and its files are not this log's.
+    log = committed(files, lock_file, root, [None] * 70)
+    for generation in range(1, 6):
+        Path(root, "gen", f"{generation:020d}").write_bytes(b"victim")
+    listdir = files.listdir
+
+    def swap_then_list(path: str) -> list[str]:
+        Path(root, "gen", "epoch").unlink(missing_ok=True)
+        return listdir(path)
+
+    mocker.patch.object(files, "listdir", autospec=True, side_effect=swap_then_list)
+    log.latest()
+    assert Path(root, "gen", f"{1:020d}").read_bytes() == b"victim"
+
+
+@pytest.mark.requires_hard_links
 def test_compaction_leaves_more_survivors_than_a_batch_to_the_listing(
     lock_file: str, files: OsFiles, root: str, mocker: MockerFixture
 ) -> None:

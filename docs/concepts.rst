@@ -1215,6 +1215,13 @@ inode number or a changed mode. A process with the same effective UID can alter 
 filesystem that delays a rewrite's visibility past ``stale_threshold`` can also trigger expiry while a holder remains
 active.
 
+Where the parent has no sticky bit, another account can also rename a directory of the lock's own account to
+``<path>.rw``. Acquisition raises :class:`SoftFileLockProtocolError <filelock.SoftFileLockProtocolError>` when that tree
+holds a name the protocol does not use, before it removes anything there. While ``gen`` has no ``epoch``, which is also
+how releases before 4.1 left it, every generation record, ``HEAD`` and holder record must start with the protocol
+header. Rename such a directory back instead of deleting it. An empty directory, or one whose ``gen`` already holds an
+``epoch`` beside only protocol names, looks like lock state and is used.
+
 ****************************
  File permissions and mode
 ****************************

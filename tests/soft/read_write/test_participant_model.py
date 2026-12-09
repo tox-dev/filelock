@@ -297,9 +297,9 @@ class _MemoryFiles(RecordFiles):
         return True
 
     @override
-    def unlink(self, path: str, *, witness: str | None = None) -> None:
+    def unlink(self, path: str, *, witnesses: tuple[str, ...] = ()) -> None:
         self._scheduler.yield_turn()
-        if witness is None or _key(witness) in self.files:
+        if all(_key(witness) in self.files for witness in witnesses):
             self.files.pop(_key(path), None)
             self._record()
 
@@ -313,6 +313,10 @@ class _MemoryFiles(RecordFiles):
 
     @override
     def prepare(self, root: str, *, force: bool = False) -> None:  # ruff:ignore[unused-method-argument]  # nothing to create in memory
+        self._scheduler.yield_turn()
+
+    @override
+    def refuse_foreign_tree(self, root: str) -> None:  # ruff:ignore[unused-method-argument]  # only this model writes here
         self._scheduler.yield_turn()
 
 

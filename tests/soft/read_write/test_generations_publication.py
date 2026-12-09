@@ -72,11 +72,11 @@ def test_compaction_keeps_a_replacement_writer_at_the_same_generation(
         committed(OsFiles(lock_file), lock_file, root, [None] * 70)
         return link(source, target)
 
-    def reset_before_compaction(path: str, *, witness: str | None = None) -> None:
-        if witness is not None:
+    def reset_before_compaction(path: str, *, witnesses: tuple[str, ...] = ()) -> None:
+        if witnesses:
             Path(root).rename(f"{root}.old")
             committed(OsFiles(lock_file), lock_file, root, [None] * 3 + [SECOND])
-        unlink(path, witness=witness)
+        unlink(path, witnesses=witnesses)
 
     mocker.patch.object(files, "link", autospec=True, side_effect=advance_then_link)
     mocker.patch.object(files, "unlink", autospec=True, side_effect=reset_before_compaction)

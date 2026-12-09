@@ -11,15 +11,17 @@ from typing import TYPE_CHECKING, Final
 import pytest
 from capabilities import CAPABILITIES
 
-from filelock import SoftReadWriteLock, Timeout
+from filelock import SoftFileLockProtocolError, SoftReadWriteLock, Timeout
 from filelock._soft._read_write import _storage as storage_mod
+from filelock._soft._read_write._storage import holder_header
 from tests.capability_marks import (
     NEEDS_FILE_MODE,
     NEEDS_FOREIGN_STICKY_TMP,
     NEEDS_USER_NAMESPACES,
 )
 
-from .lock_helpers import generations, holders
+from .conftest import FIRST
+from .lock_helpers import generations, holders, make_lock, read_state
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -215,15 +217,108 @@ def test_records_are_owner_only(lock_file: str, lock: SoftReadWriteLock) -> None
         assert stat.S_IMODE((root / "holders" / holder).lstat().st_mode) == 0o600
 
 
-def test_stray_files_in_the_protocol_directories_are_ignored(lock_file: str, lock: SoftReadWriteLock) -> None:
-    root = Path(f"{lock_file}.rw")
-    (root / "gen").mkdir(parents=True)
+@pytest.mark.usefixtures("directory_access")
+def test_directory_renamed_into_place_keeps_its_files(lock_file: str, lock: SoftReadWriteLock, tmp_path: Path) -> None:
+    # Under a parent without the sticky bit, another account can rename a directory of this one to the protocol path.
+    (generations := tmp_path / "victim" / "gen").mkdir(parents=True)
+    for number in range(1, 101):
+        (generations / f"{number:020d}").write_bytes(f"victim-data-{number}\n".encode())
+    expected = _tree(tmp_path / "victim")
+    (tmp_path / "victim").rename(root := Path(f"{lock_file}.rw"))
+    with pytest.raises(SoftFileLockProtocolError, match="was not written by this lock"):
+        lock.acquire_read(timeout=0.5)
+    assert _tree(root) == expected
+
+
+def _tree(root: Path) -> dict[str, bytes | None]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes() if path.is_file() else None for path in root.rglob("*")
+    }
+
+
+def test_directory_renamed_into_place_after_a_reset_keeps_its_files(
+    lock_file: str, lock: SoftReadWriteLock, tmp_path: Path
+) -> None:
+    with lock.read_lock(timeout=2):
+        pass
+    Path(f"{lock_file}.rw").rename(tmp_path / "removed")
+    (generations := tmp_path / "victim" / "gen").mkdir(parents=True)
+    (tmp_path / "victim" / "holders").mkdir()
+    (generations / f"{1:020d}").write_bytes(b"victim-data\n")
+    (tmp_path / "victim").rename(root := Path(f"{lock_file}.rw"))
+    with pytest.raises(SoftFileLockProtocolError, match="was not written by this lock"):
+        lock.acquire_read(timeout=0.5)
+    assert _tree(root) == {"gen": None, f"gen/{1:020d}": b"victim-data\n", "holders": None}
+
+
+@pytest.mark.parametrize(
+    ("entry", "data"),
+    [
+        pytest.param("notes.txt", b"victim", id="root-name"),
+        pytest.param("gen/.hidden", b"victim", id="gen-name"),
+        pytest.param("gen/not-a-generation", b"victim", id="gen-word"),
+        pytest.param(f"gen/{'²' * 20}", b"victim", id="gen-superscript-digits"),
+        pytest.param("gen/.nfs", b"victim", id="gen-bare-nfs"),
+        pytest.param(f"gen/{1:020d}", b"victim", id="gen-record"),
+        pytest.param("gen/HEAD", b"victim\nvictim", id="gen-head"),
+        pytest.param("holders/not-a-token", b"victim", id="holders-name"),
+        pytest.param(f"holders/{FIRST}", b"victim", id="holders-record"),
+    ],
+)
+def test_tree_without_an_epoch_refuses_an_entry_it_did_not_write(
+    lock_file: str, lock: SoftReadWriteLock, entry: str, data: bytes
+) -> None:
+    (root := Path(f"{lock_file}.rw")).mkdir()
+    (root / "gen").mkdir()
     (root / "holders").mkdir()
-    (root / "gen" / ".hidden").write_bytes(b"ignored")
-    (root / "gen" / "not-a-generation").write_bytes(b"ignored")
-    (root / "holders" / "not-a-token").write_bytes(b"ignored")
+    (root / entry).write_bytes(data)
+    with pytest.raises(SoftFileLockProtocolError, match="was not written by this lock"):
+        lock.acquire_write(timeout=0.5)
+    assert _tree(root) == {"gen": None, "holders": None, entry: data}
+
+
+@pytest.mark.parametrize("entry", ["notes.txt", "gen/.hidden", "holders/not-a-token"])
+def test_tree_with_an_epoch_refuses_a_name_it_did_not_write(
+    lock_file: str, lock: SoftReadWriteLock, entry: str
+) -> None:
+    with closing(make_lock(lock_file)) as first, first.write_lock(timeout=2):
+        pass
+    Path(f"{lock_file}.rw", entry).write_bytes(b"victim")
+    with pytest.raises(SoftFileLockProtocolError, match="was not written by this lock"):
+        lock.acquire_write(timeout=0.5)
+    assert Path(f"{lock_file}.rw", entry).read_bytes() == b"victim"
+
+
+@pytest.fixture
+def epochless_log(lock_file: str) -> int:
+    # Releases before 4.1 wrote no epoch, and a peer can publish into a recreated log before writing one.
+    with closing(make_lock(lock_file)) as first, first.write_lock(timeout=2):
+        pass
+    before = read_state(lock_file).generation
+    Path(f"{lock_file}.rw", "gen", "epoch").unlink()
+    return before
+
+
+def test_log_without_an_epoch_continues_from_its_records(lock: SoftReadWriteLock, epochless_log: int) -> None:
     with lock.write_lock(timeout=2):
-        assert lock.generation is not None
+        assert lock.generation == epochless_log + 1
+
+
+@pytest.mark.parametrize(
+    ("entry", "data"),
+    [
+        pytest.param(f"holders/{FIRST}", holder_header(FIRST)[:20], id="crashed-holder"),
+        pytest.param(f"gen/.commit-{FIRST}", b"", id="staged-record"),
+        pytest.param("gen/.nfs0123abcd", b"", id="gen-nfs-placeholder"),
+        pytest.param("holders/.nfs0123abcd", b"", id="holders-nfs-placeholder"),
+    ],
+)
+def test_log_without_an_epoch_accepts_what_a_crash_leaves(
+    lock_file: str, lock: SoftReadWriteLock, epochless_log: int, entry: str, data: bytes
+) -> None:
+    Path(f"{lock_file}.rw", entry).write_bytes(data)
+    with lock.write_lock(timeout=2):
+        assert lock.generation == epochless_log + 1
 
 
 def test_record_zero_write_rolls_back(lock_file: str, mocker: MockerFixture) -> None:
