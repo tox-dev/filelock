@@ -211,6 +211,15 @@ class ReadWriteLock(
             if timeout != -1:  # pragma: needs register-at-fork
                 remaining = max(timeout - (time.monotonic() - start_time), 0)
 
+    def _raise_if_unusable(self) -> None:
+        ensure_current_process()
+        if self._inherited:  # pragma: needs fork
+            msg = f"ReadWriteLock on {self.lock_file} was invalidated by fork(); construct a new instance"
+            raise RuntimeError(msg)
+        if self._closed:
+            msg = "Cannot operate on a closed database."
+            raise sqlite3.ProgrammingError(msg)
+
     def _holds_level(self) -> bool:
         # A release interrupted after its rollback, but before it recorded that, leaves a level with no transaction.
         if self._hold.level > 0 and self._transaction_ended():
@@ -263,15 +272,6 @@ class ReadWriteLock(
             finally:
                 with self._internal_lock:
                     self._acquisition_thread_ids.discard(thread_id)
-
-    def _raise_if_unusable(self) -> None:
-        ensure_current_process()
-        if self._inherited:  # pragma: needs fork
-            msg = f"ReadWriteLock on {self.lock_file} was invalidated by fork(); construct a new instance"
-            raise RuntimeError(msg)
-        if self._closed:
-            msg = "Cannot operate on a closed database."
-            raise sqlite3.ProgrammingError(msg)
 
     def _validate_reentrant(self, mode: Literal["read", "write"], holder: int) -> AcquireReturnProxy:
         if self._hold.mode != mode:
