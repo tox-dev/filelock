@@ -9,7 +9,7 @@ from pathlib import Path
 
 from filelock._core import override
 from filelock._identity import describe_host_name, host_name, owner_is_current_process
-from filelock._soft import parse_lock_holder, read_lock_file
+from filelock._soft import lock_dir_is_shared_writable, parse_lock_holder, read_lock_file
 
 from ._recovery import RECORDLESS_MARKER, MarkerRecovery
 
@@ -54,6 +54,8 @@ class SoftFileLock(MarkerRecovery):
             if content == RECORDLESS_MARKER:
                 return "an owner that recorded no PID (a filelock release before 3.22, or one still writing its record)"
             if (holder := self._recorded_holder(content)) and holder[1] != host_name():
+                if lock_dir_is_shared_writable(Path(self._lock_path)):
+                    return None
                 return f"pid {holder[0]} on {describe_host_name(holder[1])}"
         return None
 

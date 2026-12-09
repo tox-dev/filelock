@@ -1,0 +1,3 @@
+Omit marker PID and host holder details from :class:`~filelock.Timeout`, ``_unprobeable_holder``, and
+:class:`~filelock.SoftFileLockProtocolError` messages when the soft-lock directory is writable by another account
+(for example sticky world-writable ``/tmp`` or group-writable directories).

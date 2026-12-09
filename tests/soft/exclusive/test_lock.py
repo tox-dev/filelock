@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from filelock import MarkerSoftFileLock, SoftFileLock
+from filelock import MarkerSoftFileLock, SoftFileLock, Timeout
 from filelock._identity import process_start_token
 from filelock._soft._records import (
     _MAX_LOCK_FILE_SIZE,
@@ -128,3 +128,32 @@ def test_break_lock(lock_path: Path) -> None:
 def test_break_lock_without_a_lock_file(lock_path: Path) -> None:
     SoftFileLock(lock_path).break_lock()
     assert not lock_path.exists()
+
+
+@pytest.mark.parametrize(
+    ("shared_writable", "expects_holder"),
+    [
+        pytest.param(False, True, id="private-dir"),
+        pytest.param(True, False, id="shared-writable-dir"),
+    ],
+)
+def test_timeout_omits_marker_holder_in_shared_writable_dir(
+    lock_path: Path,
+    mocker: MockerFixture,
+    *,
+    shared_writable: bool,
+    expects_holder: bool,
+) -> None:
+    lock_path.write_text("123456\nSECRET-OTHER-HOST\n", encoding="utf-8")
+    mocker.patch(
+        "filelock._soft._exclusive._lock.lock_dir_is_shared_writable",
+        autospec=True,
+        return_value=shared_writable,
+    )
+    lock = SoftFileLock(lock_path, timeout=0)
+    assert lock.pid == 123456
+    with pytest.raises(Timeout) as exc_info:
+        lock.acquire()
+    message = str(exc_info.value)
+    assert ("SECRET-OTHER-HOST" in message) is expects_holder
+    assert ("pid 123456" in message) is expects_holder

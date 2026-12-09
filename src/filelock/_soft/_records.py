@@ -10,7 +10,10 @@ import re
 import stat
 import sys
 from contextlib import suppress
-from typing import Final, Literal, NamedTuple
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 from filelock._filesystem import open_into
 
@@ -147,6 +150,18 @@ class OwnerRecord(NamedTuple):
     start: int | None = None
 
 
+def lock_dir_is_shared_writable(lock_path: Path) -> bool:
+    # Check whether another account can add or rename entries in the lock's directory.
+    geteuid = getattr(os, "geteuid", None)
+    if geteuid is None:
+        return False
+    try:
+        parent = lock_path.parent.stat()
+    except OSError:
+        return True
+    return parent.st_uid not in {geteuid(), 0} or bool(parent.st_mode & (stat.S_IWGRP | stat.S_IWOTH))
+
+
 def encode_marker(record: OwnerRecord) -> bytes:
     lines = [_PROTOCOL, f"pid={record.pid}", f"host={record.hostname}", f"mode={record.mode}"]
     if record.token is not None:
@@ -164,6 +179,7 @@ __all__ = [
     "OwnerMode",
     "OwnerRecord",
     "encode_marker",
+    "lock_dir_is_shared_writable",
     "parse_decimal",
     "parse_lock_holder",
     "parse_marker",

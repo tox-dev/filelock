@@ -443,3 +443,45 @@ def test_strict_soft_sentinel_remains_after_private_cleanup_failure(tmp_path: Pa
         SoftFileLock(lock_path, timeout=0).acquire()
     with StrictSoftFileLock(lock_path, timeout=0) as strict:
         assert (lock_path.read_bytes(), strict.is_locked) == (b"1\nfilelock-strict-v1\x00\n0\n", True)
+
+
+@pytest.mark.parametrize(
+    ("shared_writable", "stale", "expected"),
+    [
+        pytest.param(
+            False,
+            False,
+            f"a soft-lock marker held by pid {os.getpid()} on SECRET-LINE",
+            id="private-held",
+        ),
+        pytest.param(
+            False,
+            True,
+            f"a soft-lock marker left by pid {os.getpid()} on SECRET-LINE, which has exited",
+            id="private-exited",
+        ),
+        pytest.param(True, False, "a soft-lock marker held by another process", id="shared-held"),
+        pytest.param(True, True, "a soft-lock marker left by an exited process", id="shared-exited"),
+    ],
+)
+def test_strict_soft_lock_path_occupant_omits_marker_holder_in_shared_writable_dir(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    *,
+    shared_writable: bool,
+    stale: bool,
+    expected: str,
+) -> None:
+    lock_path = tmp_path / "resource.lock"
+    lock_path.write_text(f"{os.getpid()}\nSECRET-LINE\n", encoding="utf-8")
+    mocker.patch(
+        "filelock._soft._strict._sentinel.lock_dir_is_shared_writable",
+        autospec=True,
+        return_value=shared_writable,
+    )
+    mocker.patch(
+        "filelock._soft._strict._sentinel.owner_is_stale",
+        autospec=True,
+        return_value=stale,
+    )
+    assert StrictSoftFileLock(lock_path).lock_path_occupant == expected

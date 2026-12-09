@@ -31,7 +31,13 @@ from typing import Final, Literal, NamedTuple
 
 from filelock._core import SoftFileLockProtocolError
 from filelock._identity import describe_host_name, owner_is_stale
-from filelock._soft import MALFORMED_LOCK_AGE_THRESHOLD, STRICT_SOFT_SENTINEL_RECORD, parse_lock_holder, parse_marker
+from filelock._soft import (
+    MALFORMED_LOCK_AGE_THRESHOLD,
+    STRICT_SOFT_SENTINEL_RECORD,
+    lock_dir_is_shared_writable,
+    parse_lock_holder,
+    parse_marker,
+)
 
 from ._claims import CLAIM_RECORD_LIMIT, PrivateRecordReclaimedError, private_public_name
 from ._directories import LIMITS, filesystem_now, reclaim_private_record
@@ -121,7 +127,14 @@ def inspect_lock_path(path: Path) -> _LockPathInspection:
     if record == _LEGACY_SENTINEL:
         return _LockPathInspection(fd, "sentinel", "the strict sentinel")
     os.close(fd)
-    return _LockPathInspection(None, *_describe_soft_marker(record.decode("utf-8", errors="replace"), linked=linked))
+    return _LockPathInspection(
+        None,
+        *_describe_soft_marker(
+            record.decode("utf-8", errors="replace"),
+            linked=linked,
+            hide_holder=lock_dir_is_shared_writable(path),
+        ),
+    )
 
 
 class _LockPathInspection(NamedTuple):
@@ -139,7 +152,7 @@ def _has_another_link(fd: int, record: bytes) -> bool:
         raise
 
 
-def _describe_soft_marker(content: str, *, linked: bool) -> tuple[_OccupantState, str]:
+def _describe_soft_marker(content: str, *, linked: bool, hide_holder: bool) -> tuple[_OccupantState, str]:
     # Another account may have linked one of the owner's files here, so its content is not quoted.
     if linked:
         return "damaged", "a file with another hard link, which it does not read as a marker"
@@ -152,7 +165,11 @@ def _describe_soft_marker(content: str, *, linked: bool) -> tuple[_OccupantState
         return "unparsable", "a file that is neither the sentinel nor a soft-lock marker it can parse"
     shown = describe_host_name(hostname)
     if owner_is_stale(pid, hostname, start):
+        if hide_holder:
+            return "exited", "a soft-lock marker left by an exited process"
         return "exited", f"a soft-lock marker left by pid {pid} on {shown}, which has exited"
+    if hide_holder:
+        return "held", "a soft-lock marker held by another process"
     return "held", f"a soft-lock marker held by pid {pid} on {shown}"
 
 
