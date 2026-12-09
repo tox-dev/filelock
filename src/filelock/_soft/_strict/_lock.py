@@ -112,8 +112,10 @@ class StrictSoftFileLock(TimedReleaseLock):
         Describe an occupant blocking the strict sentinel, or return ``None`` for an empty path or the sentinel.
 
         A soft-lock marker can block acquisition without appearing in :attr:`claims`. The description includes
-        its PID and host when available, except for a marker with another hard link, which acquire refuses. When
-        acquire raises :class:`~filelock.SoftFileLockProtocolError`, inspect the occupant before removing it.
+        its PID and host when available, except for a marker with another hard link, which acquire refuses. Outside
+        Windows, where another account can write the lock's directory, it gives the path of a marker recorded on
+        another host instead. When acquire raises :class:`~filelock.SoftFileLockProtocolError`, inspect the occupant
+        before removing it.
         """
         try:
             fd, _, occupant = inspect_lock_path(Path(self._resolve_lock_path()))

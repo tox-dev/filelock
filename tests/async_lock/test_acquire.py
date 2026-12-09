@@ -14,8 +14,10 @@ from filelock import (
     Timeout,
 )
 from tests.capability_marks import (
+    NEEDS_FILE_MODE,
     NEEDS_STALE_RECLAIM,
 )
+from tests.soft.exclusive.recovery_helpers import unquoted_holder_timeout
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -264,3 +266,16 @@ async def test_acquire_proxy_keeps_lock_type(tmp_path: Path) -> None:
     async with await lock.acquire() as locked:
         assert_type(locked, AsyncSoftFileLock)
         assert locked is lock
+
+
+@NEEDS_FILE_MODE
+@pytest.mark.asyncio
+async def test_timeout_leaves_out_a_holder_on_another_host_where_other_accounts_can_write(  # pragma: needs file-mode
+    tmp_path: Path,
+) -> None:
+    (directory := tmp_path / "shared").mkdir()
+    directory.chmod(0o1777)
+    (lock_path := directory / "a").write_text("123456\nSECRET-LINE\n", encoding="ascii")
+    with pytest.raises(Timeout) as caught:
+        await AsyncSoftFileLock(lock_path, timeout=0).acquire()
+    assert str(caught.value) == unquoted_holder_timeout(lock_path)

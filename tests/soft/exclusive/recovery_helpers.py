@@ -28,6 +28,14 @@ HOST: Final[str] = host_name()
 DEAD_PID: Final[int] = 2**22 + 1
 
 
+def unquoted_holder_timeout(lock_path: Path) -> str:  # pragma: needs file-mode
+    # The lock names the marker by its canonical path, which differs where a parent is a symlink, as /tmp on macOS.
+    marker = lock_path.resolve()
+    reason = f"PID and host not quoted because other accounts can write '{marker.parent}'"
+    holder = f"the owner recorded in '{marker}' ({reason})"
+    return f"The file lock '{lock_path}' could not be acquired. It is held by {holder}, which this host cannot probe."
+
+
 def assert_self_heals(lock_path: Path) -> None:
     with held_after_reclaim(SoftFileLock(lock_path)) as lock:
         assert lock.is_locked
@@ -119,4 +127,5 @@ __all__ = [
     "live_record",
     "recovery_name",
     "release_over_a_successor_marker",
+    "unquoted_holder_timeout",
 ]
