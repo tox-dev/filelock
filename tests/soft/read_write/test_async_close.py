@@ -339,19 +339,13 @@ async def test_async_soft_close_stops_a_pending_acquire(
     holder.acquire_write(timeout=5)
     lock = make_async_lock(tmp_path, is_singleton=is_singleton)
     started = threading.Event()
-    create = OsFiles.create
+    create_holder = OsFiles.create_holder
 
-    def observe_create(
-        files: OsFiles,
-        path: str,
-        data: bytes,
-        *,
-        durable: bool = False,
-    ) -> tuple[int, int]:
+    def observe_create(files: OsFiles, root: str, token: str, data: bytes) -> tuple[int, int]:
         started.set()
-        return create(files, path, data, durable=durable)
+        return create_holder(files, root, token, data)
 
-    mocker.patch.object(OsFiles, "create", autospec=True, side_effect=observe_create)
+    mocker.patch.object(OsFiles, "create_holder", autospec=True, side_effect=observe_create)
     acquiring = asyncio.create_task(lock.acquire_write())
     try:
         assert await asyncio.to_thread(started.wait, 5)

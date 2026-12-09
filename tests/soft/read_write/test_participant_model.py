@@ -269,12 +269,17 @@ class _MemoryFiles(RecordFiles):
         del self._history[:-128]
 
     @override
-    def write_head(self, path: str, temporary: str, data: bytes) -> None:
+    def write_head(self, path: str, temporary: str, data: bytes, *, epoch: bytes) -> None:
+        if not self._holds_epoch(path, epoch):  # pragma: no cover  # a reset between the check and the write is rare
+            return
         stage = str(Path(path).with_name(temporary))
         self.create(stage, data)
         self._scheduler.yield_turn()
         self.files[_key(path)] = self.files.pop(_key(stage))
         self._record()
+
+    def _holds_epoch(self, path: str, epoch: bytes) -> bool:
+        return self.files.get(_key(str(Path(path).with_name("epoch")))) == epoch
 
     @override
     def create(self, path: str, data: bytes, *, durable: bool = False) -> tuple[int, int]:  # ruff:ignore[unused-method-argument]  # memory has no storage to flush
@@ -297,9 +302,9 @@ class _MemoryFiles(RecordFiles):
         return True
 
     @override
-    def unlink(self, path: str, *, witnesses: tuple[str, ...] = ()) -> None:
+    def unlink(self, path: str, *, witness: str | None = None, epoch: bytes | None = None) -> None:
         self._scheduler.yield_turn()
-        if all(_key(witness) in self.files for witness in witnesses):
+        if (witness is None or _key(witness) in self.files) and (epoch is None or self._holds_epoch(path, epoch)):
             self.files.pop(_key(path), None)
             self._record()
 
@@ -314,6 +319,10 @@ class _MemoryFiles(RecordFiles):
     @override
     def prepare(self, root: str, *, force: bool = False) -> None:  # ruff:ignore[unused-method-argument]  # nothing to create in memory
         self._scheduler.yield_turn()
+
+    @override
+    def create_holder(self, root: str, token: str, data: bytes) -> tuple[int, int]:
+        return self.create(str(Path(root, "holders", token)), data)
 
     @override
     def adopt(self, root: str, epoch: bytes) -> bytes | None:

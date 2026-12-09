@@ -13,6 +13,7 @@ from capabilities import CAPABILITIES
 
 from filelock import SoftFileLockProtocolError, SoftReadWriteLock, Timeout
 from filelock._soft._read_write import _storage as storage_mod
+from filelock._soft._read_write._storage import OsFiles, is_generation_name
 from tests.capability_marks import (
     NEEDS_FILE_MODE,
     NEEDS_FOREIGN_STICKY_TMP,
@@ -250,29 +251,91 @@ def test_directory_renamed_into_place_after_a_reset_keeps_its_files(
 
 
 @pytest.mark.skipif(not CAPABILITIES["link-dir-fd"], reason="only a directory descriptor pins gen/ in place")
+@pytest.mark.parametrize(
+    ("checks", "created", "refusal"),
+    [
+        pytest.param(1, set(), "was not written by this lock", id="directories"),
+        pytest.param(2, {"holders"}, "was not written by this lock", id="holder"),
+        pytest.param(3, {"holders", "gen/epoch"}, "malformed generation record", id="epoch"),
+    ],
+)
 def test_directory_renamed_into_place_after_the_check_keeps_its_files(  # pragma: needs link-dir-fd
-    lock_file: str, lock: SoftReadWriteLock, tmp_path: Path, mocker: MockerFixture
+    lock_file: str,
+    lock: SoftReadWriteLock,
+    tmp_path: Path,
+    mocker: MockerFixture,
+    checks: int,
+    created: set[str],
+    refusal: str,
 ) -> None:
-    (generations := tmp_path / "victim" / "gen").mkdir(parents=True)
-    (tmp_path / "victim" / "holders").mkdir()
+    for directory in ("gen", *created & {"holders"}):
+        (tmp_path / "victim" / directory).mkdir(parents=True)
+    generations = tmp_path / "victim" / "gen"
     for number in range(1, 101):
         (generations / f"{number:020d}").write_bytes(f"victim-data-{number}\n".encode())
     expected = _tree(tmp_path / "victim")
-    root, real_scandir = Path(f"{lock_file}.rw"), os.scandir
+    (root := Path(f"{lock_file}.rw", "gen")).mkdir(parents=True)
+    real_scandir, listed = os.scandir, []
 
     @contextmanager
-    def swap_after_listing_gen(target: int) -> Generator[Iterator[os.DirEntry[str]]]:
-        # The check lists only gen/, so its first listing is the one to race.
+    def swap_after_a_check(target: int) -> Generator[Iterator[os.DirEntry[str]]]:
         with real_scandir(target) as entries:
             yield entries
-        mocker.stop(listing)
-        root.rename(tmp_path / "aside")
-        (tmp_path / "victim").rename(root)
+        listed.append(target)
+        if len(listed) == checks:
+            root.parent.rename(tmp_path / "aside")
+            (tmp_path / "victim").rename(root.parent)
 
-    listing = mocker.patch.object(storage_mod.os, "scandir", autospec=True, side_effect=swap_after_listing_gen)
-    with pytest.raises(SoftFileLockProtocolError, match="malformed generation record"):
+    mocker.patch.object(storage_mod.os, "scandir", autospec=True, side_effect=swap_after_a_check)
+    with pytest.raises(SoftFileLockProtocolError, match=refusal):
         lock.acquire_read(timeout=0.5)
-    assert (_tree(root), (tmp_path / "aside" / "gen" / "epoch").is_file()) == (expected, True)
+    aside = _tree(tmp_path / "aside")
+    assert (_tree(root.parent), {name for name in created if name in aside}) == (expected, created)
+
+
+@pytest.mark.skipif(not CAPABILITIES["link-dir-fd"], reason="only a directory descriptor pins gen/ in place")
+@pytest.mark.parametrize(
+    ("mutation", "refusal"),
+    [
+        pytest.param("unlink", "malformed generation record", id="unlink"),
+        pytest.param("write_head", "was not written by this lock", id="head"),
+    ],
+)
+@pytest.mark.parametrize(
+    "entries", [pytest.param({}, id="no-epoch"), pytest.param({"epoch": b"junk\n"}, id="junk-epoch")]
+)
+def test_directory_renamed_into_place_before_a_log_update_keeps_its_files(  # pragma: needs link-dir-fd
+    lock_file: str,
+    lock: SoftReadWriteLock,
+    tmp_path: Path,
+    mocker: MockerFixture,
+    mutation: str,
+    refusal: str,
+    entries: dict[str, bytes],
+) -> None:
+    for _ in range(40):
+        with lock.write_lock(timeout=2):
+            pass
+    (generations := tmp_path / "victim" / "gen").mkdir(parents=True)
+    (tmp_path / "victim" / "holders").mkdir()
+    for number in range(1, 401):
+        (generations / f"{number:020d}").write_bytes(f"victim-data-{number}\n".encode())
+    for name, data in {"HEAD": b"victim-head\n", **entries}.items():
+        (generations / name).write_bytes(data)
+    expected, root = _tree(tmp_path / "victim"), Path(f"{lock_file}.rw")
+    real = getattr(OsFiles, mutation)
+
+    def swap_then_update(files: OsFiles, path: str, *args: str | bytes, **kwargs: str | bytes | None) -> None:
+        if (mutation == "write_head" or is_generation_name(Path(path).name)) and not (tmp_path / "aside").exists():
+            root.rename(tmp_path / "aside")
+            (tmp_path / "victim").rename(root)
+        real(files, path, *args, **kwargs)
+
+    mocker.patch.object(OsFiles, mutation, autospec=True, side_effect=swap_then_update)
+    # A skipped HEAD update still grants the lock, so the release meets the swapped tree.
+    with pytest.raises(SoftFileLockProtocolError, match=refusal), lock.write_lock(timeout=0.5):
+        pass
+    assert (_tree(root), (tmp_path / "aside").is_dir()) == (expected, True)
 
 
 @pytest.mark.parametrize(
@@ -281,6 +344,10 @@ def test_directory_renamed_into_place_after_the_check_keeps_its_files(  # pragma
         pytest.param({f"gen/{1:020d}": b"victim"}, id="record"),
         pytest.param({"gen/HEAD": b"victim\nvictim"}, id="head"),
         pytest.param({"gen/epoch": b"12", f"gen/{1:020d}": b"victim"}, id="malformed-epoch"),
+        pytest.param(
+            {"gen/epoch": f"{'a' * 32}\n{'b' * 32}\n".encode(), f"gen/{1:020d}": b"victim"},
+            id="epoch-with-trailing-data",
+        ),
     ],
 )
 def test_tree_without_a_whole_epoch_refuses_a_record_it_did_not_write(

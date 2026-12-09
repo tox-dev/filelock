@@ -122,6 +122,7 @@ class Sweep:
 
     def _written_by_lock(self, kind: str, name: str, path: str) -> bool:
         # A directory renamed into place can hold a file named like a holder. A crash leaves a prefix of a record.
+        # Temporaries are matched by name alone when listed.
         if kind != "holder":
             return True
         header, record = holder_header(name), self._files.read(path) or b""

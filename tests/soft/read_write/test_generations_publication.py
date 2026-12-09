@@ -72,11 +72,11 @@ def test_compaction_keeps_a_replacement_writer_at_the_same_generation(
         committed(OsFiles(lock_file), lock_file, root, [None] * 70)
         return link(source, target)
 
-    def reset_before_compaction(path: str, *, witnesses: tuple[str, ...] = ()) -> None:
-        if witnesses:
+    def reset_before_compaction(path: str, *, witness: str | None = None, epoch: bytes | None = None) -> None:
+        if epoch is not None:
             Path(root).rename(f"{root}.old")
             committed(OsFiles(lock_file), lock_file, root, [None] * 3 + [SECOND])
-        unlink(path, witnesses=witnesses)
+        unlink(path, witness=witness, epoch=epoch)
 
     mocker.patch.object(files, "link", autospec=True, side_effect=advance_then_link)
     mocker.patch.object(files, "unlink", autospec=True, side_effect=reset_before_compaction)
@@ -270,9 +270,9 @@ def test_missing_directory_while_staging_head_stays_removed(
     log = committed(files, lock_file, root, [None])
     write_head = files.write_head
 
-    def remove_before_head(path: str, temporary: str, data: bytes) -> None:
+    def remove_before_head(path: str, temporary: str, data: bytes, *, epoch: bytes) -> None:
         Path(path).parent.rename(Path(root, "removed"))
-        write_head(path, temporary, data)
+        write_head(path, temporary, data, epoch=epoch)
 
     mocker.patch.object(files, "write_head", autospec=True, side_effect=remove_before_head)
     assert log.commit(Snapshot(generation=2, writer=FIRST, readers=frozenset()))

@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 __spec__ = cast("ModuleSpec", __spec__)
 
-__lazy_modules__ = ["contextlib", "pathlib", f"{__spec__.parent}._storage"]
+__lazy_modules__ = ["contextlib", "filelock", "pathlib", f"{__spec__.parent}._storage"]
 
 from contextlib import suppress
 from dataclasses import dataclass
@@ -28,6 +28,7 @@ from ._storage import (
     MAX_RECORD_SIZE,
     PROTOCOL,
     TEMPORARY_PREFIX,
+    GenerationListingOverflowError,
     RecordFiles,
     is_epoch,
     is_generation_name,
@@ -87,7 +88,7 @@ class GenerationLog:
         # Keeping the reader window contiguous lets a missing generation end a probe.
         del listed[HOUSEKEEPING_BATCH:-_RETAINED_GENERATIONS]
         for generation in listed[:-_RETAINED_GENERATIONS]:
-            self._files.unlink(self._path(generation), witnesses=self._witnesses(listed[-1]))
+            self._discard(generation, listed[-1])
         return listed[-_RETAINED_GENERATIONS:]
 
     def _listed(self) -> list[int]:
@@ -97,16 +98,17 @@ class GenerationLog:
             )
         return sorted(int(name) for name in names if is_generation_name(name))
 
+    def _discard(self, generation: int, newest: int) -> None:
+        # A tree swapped in after the epoch check holds another epoch, or none, beside the records it would lose.
+        if self._epoch is not None:
+            self._files.unlink(self._path(generation), witness=self._path(newest), epoch=self._epoch)
+
     def _path(self, generation: int) -> str:
         return str(self._directory / self._name(generation))
 
     @staticmethod
     def _name(generation: int) -> str:
         return f"{generation:0{GENERATION_DIGITS}d}"
-
-    def _witnesses(self, newest: int) -> tuple[str, str]:
-        # A tree swapped in after the epoch check has no epoch beside the records it would lose.
-        return self._path(newest), self._epoch_path
 
     def _head_generation(self) -> int | None:
         # A crash can tear HEAD because it is only a hint. Readers verify its target.
@@ -166,7 +168,7 @@ class GenerationLog:
             # Another log may now use this generation number.
             return False
         if newest - successor.generation >= _RETAINED_GENERATIONS:
-            self._files.unlink(self._path(successor.generation), witnesses=self._witnesses(newest))
+            self._discard(successor.generation, newest)
             return False
         if not extends:
             # A peer may have extended the record, so only compaction can free its slot.
@@ -175,7 +177,7 @@ class GenerationLog:
         # A failed HEAD update costs readers a probe. A delayed commit must not move HEAD backward.
         with suppress(OSError):
             if (epoch := self._valid_epoch()) is not None and (self._head_generation() or 0) < successor.generation:
-                self._files.write_head(self._head_path, f"{TEMPORARY_PREFIX}{new_token()}", epoch + data)
+                self._files.write_head(self._head_path, f"{TEMPORARY_PREFIX}{new_token()}", epoch + data, epoch=epoch)
         if (expired := successor.generation - _RETAINED_GENERATIONS - 1) > 0:
             self._compact_through(expired, successor.generation)
         return True
@@ -216,7 +218,7 @@ class GenerationLog:
                 # Listings can prune a larger backlog without leaving a gap.
                 return
         for generation in range(oldest, expired + 1):
-            self._files.unlink(self._path(generation), witnesses=self._witnesses(newest))
+            self._discard(generation, newest)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -235,10 +237,6 @@ class Snapshot:
             lines.append(f"writer={self.writer}")
         lines.extend(f"reader={token}" for token in sorted(self.readers))
         return "".join(f"{line}\n" for line in lines).encode("ascii")
-
-
-class GenerationListingOverflowError(SoftFileLockProtocolError):
-    pass
 
 
 def parse_snapshot(data: bytes) -> Snapshot | None:
@@ -273,7 +271,6 @@ def parse_snapshot(data: bytes) -> Snapshot | None:
 
 
 __all__ = [
-    "GenerationListingOverflowError",
     "GenerationLog",
     "Snapshot",
     "parse_snapshot",

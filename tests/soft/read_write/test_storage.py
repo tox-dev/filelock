@@ -13,7 +13,7 @@ from capabilities import CAPABILITIES
 
 from filelock import SoftFileLockProtocolError
 from filelock._soft._read_write import _storage as storage_mod
-from filelock._soft._read_write._storage import OsFiles, TreeReplacedError
+from filelock._soft._read_write._storage import GenerationListingOverflowError, OsFiles, TreeReplacedError
 from tests.capability_marks import NEEDS_FOREIGN_STICKY_TMP
 
 if TYPE_CHECKING:
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from pytest_mock import MockerFixture
 
 pytestmark: Final[pytest.MarkDecorator] = pytest.mark.requires_hard_links
+_EPOCH: Final[bytes] = f"{'e' * 32}\n".encode("ascii")
 
 
 @pytest.mark.parametrize(
@@ -153,9 +154,27 @@ def test_link_raises_a_fault_that_did_not_land(tmp_path: Path, mocker: MockerFix
 def test_write_head_replaces_the_previous_record(tmp_path: Path, mocker: MockerFixture) -> None:
     unlink = mocker.spy(os, "unlink")
     (target := tmp_path / "HEAD").write_bytes(b"old")
-    OsFiles(str(tmp_path / "x.lock")).write_head(str(target), "stage", b"new")
-    assert (target.read_bytes(), list(tmp_path.iterdir())) == (b"new", [target])
+    (tmp_path / "epoch").write_bytes(_EPOCH)
+    OsFiles(str(tmp_path / "x.lock")).write_head(str(target), "stage", b"new", epoch=_EPOCH)
+    assert (target.read_bytes(), sorted(tmp_path.iterdir())) == (b"new", [target, tmp_path / "epoch"])
     unlink.assert_not_called()
+
+
+@pytest.mark.parametrize("entries", [pytest.param({}, id="missing"), pytest.param({"epoch": b"other\n"}, id="other")])
+def test_write_head_leaves_a_log_with_another_epoch_alone(tmp_path: Path, entries: dict[str, bytes]) -> None:
+    for name, data in {"HEAD": b"old", **entries}.items():
+        (tmp_path / name).write_bytes(data)
+    OsFiles(str(tmp_path / "x.lock")).write_head(str(tmp_path / "HEAD"), "stage", b"new", epoch=_EPOCH)
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == {"HEAD": b"old", **entries}
+
+
+@pytest.mark.parametrize("entries", [pytest.param({}, id="missing"), pytest.param({"epoch": b"other\n"}, id="other")])
+def test_unlink_leaves_a_record_of_another_epoch_alone(tmp_path: Path, entries: dict[str, bytes]) -> None:
+    record = f"{1:020d}"
+    for name, data in {record: b"victim", **entries}.items():
+        (tmp_path / name).write_bytes(data)
+    OsFiles(str(tmp_path / "x.lock")).unlink(str(tmp_path / record), epoch=_EPOCH)
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == {record: b"victim", **entries}
 
 
 @pytest.mark.parametrize(
@@ -167,10 +186,11 @@ def test_write_head_replaces_the_previous_record(tmp_path: Path, mocker: MockerF
 )
 def test_write_head_cleans_up_a_failed_update(tmp_path: Path, mocker: MockerFixture, operation: str) -> None:
     (target := tmp_path / "HEAD").write_bytes(b"old")
+    (tmp_path / "epoch").write_bytes(_EPOCH)
     mocker.patch(operation, autospec=True, side_effect=PermissionError("in use"))
     with pytest.raises(PermissionError, match="in use"):
-        OsFiles(str(tmp_path / "x.lock")).write_head(str(target), "stage", b"new")
-    assert (target.read_bytes(), list(tmp_path.iterdir())) == (b"old", [target])
+        OsFiles(str(tmp_path / "x.lock")).write_head(str(target), "stage", b"new", epoch=_EPOCH)
+    assert (target.read_bytes(), sorted(tmp_path.iterdir())) == (b"old", [target, tmp_path / "epoch"])
 
 
 def test_write_head_keeps_a_rename_that_landed_before_an_error(tmp_path: Path, mocker: MockerFixture) -> None:
@@ -182,9 +202,10 @@ def test_write_head_keeps_a_rename_that_landed_before_an_error(tmp_path: Path, m
 
     mocker.patch.object(os, "replace", autospec=True, side_effect=rename_then_fail)
     (target := tmp_path / "HEAD").write_bytes(b"old")
+    (tmp_path / "epoch").write_bytes(_EPOCH)
     with pytest.raises(OSError, match="rename reply lost"):
-        OsFiles(str(tmp_path / "x.lock")).write_head(str(target), "stage", b"new")
-    assert (target.read_bytes(), list(tmp_path.iterdir())) == (b"new", [target])
+        OsFiles(str(tmp_path / "x.lock")).write_head(str(target), "stage", b"new", epoch=_EPOCH)
+    assert (target.read_bytes(), sorted(tmp_path.iterdir())) == (b"new", [target, tmp_path / "epoch"])
 
 
 def test_overwrite_rewrites_the_record_it_created(tmp_path: Path) -> None:
@@ -285,6 +306,50 @@ def test_read_refused_on_windows_is_missing_after_the_grace(
     started = time.monotonic()
     assert OsFiles(str(tmp_path / "x.lock")).read(str(tmp_path / "record")) is None
     assert time.monotonic() - started >= 0.45
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows retries a refused open as a sharing race")
+def test_epoch_check_refused_on_posix_raises(tmp_path: Path, mocker: MockerFixture) -> None:  # pragma: win32 no cover
+    (generations := tmp_path / "x.lock.rw" / "gen").mkdir(parents=True)
+    (generations / "epoch").write_bytes(_EPOCH)
+    _refuse_opening_the_epoch(mocker, PermissionError("denied"))
+    with pytest.raises(PermissionError, match="denied"):
+        OsFiles(str(tmp_path / "x.lock")).prepare(str(generations.parent))
+
+
+def _refuse_opening_the_epoch(mocker: MockerFixture, error: OSError) -> None:
+    real_open = os.open
+
+    def refuse(path: str, flags: int, mode: int = 0o777, *, dir_fd: int | None = None) -> int:
+        if Path(path).name == "epoch":
+            raise error
+        return real_open(path, flags, mode, dir_fd=dir_fd)
+
+    mocker.patch.object(storage_mod.os, "open", autospec=True, side_effect=refuse)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows retries a refused open as a sharing race")
+def test_epoch_check_refused_on_windows_is_missing_after_the_grace(
+    tmp_path: Path, mocker: MockerFixture
+) -> None:  # pragma: win32 cover
+    (generations := tmp_path / "x.lock.rw" / "gen").mkdir(parents=True)
+    (generations / "epoch").write_bytes(_EPOCH)
+    (generations / f"{1:020d}").write_bytes(b"victim")
+    _refuse_opening_the_epoch(mocker, PermissionError("sharing violation"))
+    started = time.monotonic()
+    with pytest.raises(SoftFileLockProtocolError, match="was not written by this lock"):
+        OsFiles(str(tmp_path / "x.lock")).prepare(str(generations.parent))
+    assert time.monotonic() - started >= 0.45
+
+
+def test_check_raises_once_gen_holds_more_names_than_the_limit(tmp_path: Path, mocker: MockerFixture) -> None:
+    mocker.patch.object(storage_mod, "MAX_LISTED_NAMES", 2)
+    (generations := tmp_path / "x.lock.rw" / "gen").mkdir(parents=True)
+    for name in ("a", "b", "c"):
+        (generations / name).touch()
+    with pytest.raises(GenerationListingOverflowError, match="more than 2 names"):
+        OsFiles(str(tmp_path / "x.lock")).prepare(str(generations.parent))
+    assert sorted(path.name for path in generations.parent.iterdir()) == ["gen"]
 
 
 def test_listdir_stops_one_name_past_the_limit(tmp_path: Path, mocker: MockerFixture) -> None:

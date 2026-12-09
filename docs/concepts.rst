@@ -1221,11 +1221,16 @@ generation record and ``HEAD`` there must start with the protocol header. Otherw
 :class:`SoftFileLockProtocolError <filelock.SoftFileLockProtocolError>` before it writes an ``epoch`` or removes
 anything. Rename such a directory back instead of deleting it.
 
-The check and the ``epoch`` it writes use one open descriptor of ``gen``, so a directory renamed into place between them
-does not receive the ``epoch``. Without ``dir_fd`` support only Windows directory pins hold ``gen`` in place, and
-elsewhere that window stays open. Names the lock never writes are ignored, and holder records and temporary files are
-removed only when their name and contents match what the lock writes. An empty directory, or one whose ``gen`` already
-holds a well-formed ``epoch``, looks like lock state and is used.
+The check and what follows it share open descriptors: ``gen``, ``holders``, holder records and the ``epoch`` are
+created relative to the directory that was checked. Before removing a generation record or replacing ``HEAD``, the lock
+reads ``epoch`` through the same descriptor of ``gen`` and stops unless it matches the ``epoch`` it read before. A
+directory renamed into place between these steps keeps its files and gains none, except a ``.commit-`` temporary staged
+just before the rename: it can appear there and is removed again once the lock sees the other ``epoch``. Without
+``dir_fd`` support only Windows directory pins hold the tree in place, and elsewhere these windows stay open.
+
+Names the lock never writes are ignored. Stale holder records are removed only when their name and contents match what
+the lock writes, and temporary files when their name does. An empty directory, or one whose ``gen`` already holds a
+well-formed ``epoch``, looks like lock state and is used.
 
 ****************************
  File permissions and mode

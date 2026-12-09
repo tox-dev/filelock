@@ -26,8 +26,16 @@ from typing import TYPE_CHECKING, Final, Literal
 
 from filelock import SoftFileLockProtocolError
 
-from ._generations import GenerationListingOverflowError, GenerationLog, Snapshot
-from ._storage import HOLDERS_DIRECTORY, RecordFiles, TreeReplacedError, encode_holder, holder_header, new_token
+from ._generations import GenerationLog, Snapshot
+from ._storage import (
+    HOLDERS_DIRECTORY,
+    GenerationListingOverflowError,
+    RecordFiles,
+    TreeReplacedError,
+    encode_holder,
+    holder_header,
+    new_token,
+)
 from ._sweep import Ledger, Sweep
 
 if TYPE_CHECKING:
@@ -71,14 +79,11 @@ class Participant:
     def _create_holder(self) -> None:
         asked = self._lease_clock()
         try:
-            identity = self._files.create(self._holder_path(self.token), self._record())
+            identity = self._files.create_holder(self._root, self.token, self._record())
         except FileNotFoundError:
             self._files.prepare(self._root, force=True)
-            identity = self._files.create(self._holder_path(self.token), self._record())
+            identity = self._files.create_holder(self._root, self.token, self._record())
         self._holder = _HolderRecord(identity=identity, refreshed=asked)
-
-    def _holder_path(self, token: str) -> str:
-        return str(Path(self._root, HOLDERS_DIRECTORY, token))
 
     def _record(self) -> bytes:
         return encode_holder(self.token, new_token(), self._stale_threshold)
@@ -146,6 +151,9 @@ class Participant:
         ):
             self._holder = _HolderRecord(identity=holder.identity, refreshed=asked)
         return kept
+
+    def _holder_path(self, token: str) -> str:
+        return str(Path(self._root, HOLDERS_DIRECTORY, token))
 
     def _commit(
         self, latest: Snapshot, writer: str | None, readers: frozenset[str], stale: frozenset[str]
