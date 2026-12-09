@@ -512,7 +512,8 @@ The defense differs by platform:
   on Windows. Both refuse a symlink at the marker name, including a dangling link. Before reading a marker the lock
   checks that it is a regular file with ``lstat`` and verifies the opened handle with ``fstat``. On Windows it reads and
   breaks markers through handles that do not wait for an oplock holder to answer. A read-handle oplock can delay the rename of a stale marker;
-  filelock cancels that wait after half a second per attempt, then checks the ``timeout``.
+  filelock cancels that wait after half a second per attempt, then checks the ``timeout``. The lock names no holder
+  for a marker with another hard link, which may be one of your files that another account linked there.
 - :class:`StrictSoftFileLock <filelock.StrictSoftFileLock>` opens ``<path>.filelock`` with ``O_NOFOLLOW`` and reaches
   ``claims`` relative to that descriptor on platforms that support ``dir_fd``. A symlink swapped in for either
   directory after the check cannot redirect where claims are created, listed or removed. Outside Windows, it checks

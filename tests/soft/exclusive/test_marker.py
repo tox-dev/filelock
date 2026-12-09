@@ -111,6 +111,11 @@ def test_marker_pid_and_owner_are_none_without_marker(tmp_path: Path) -> None:
     assert (lease.pid, lease.owner, lease.is_lock_held_by_us) == (None, None, False)
 
 
+def test_marker_pid_is_none_for_a_legacy_record(tmp_path: Path) -> None:
+    (lock_path := tmp_path / "a").write_text(f"{os.getpid()}\nhost\n", encoding="ascii")
+    assert MarkerSoftFileLock(lock_path).pid is None
+
+
 @pytest.mark.skipif(process_start_token(os.getpid()) is None, reason="platform exposes no proven process start time")
 @pytest.mark.parametrize(
     ("offset", "expected"),

@@ -34,8 +34,13 @@ class MarkerSoftFileLock(SoftFileLock):
     @property
     @override
     def pid(self) -> int | None:
-        """The PID in the owner record, or ``None`` if the marker is missing or unreadable."""
-        return None if (owner := self._read_owner()) is None else owner.pid
+        """The PID in the owner record, or ``None`` if the marker is missing, unreadable or has another hard link."""
+        with suppress(OSError, ValueError):
+            content, marker = read_lock_file(self._lock_path)
+            # Another account may have linked one of the caller's files here, so it records no holder.
+            if marker.st_nlink <= 1 and (owner := parse_marker(content)) is not None:
+                return owner.pid
+        return None
 
     @property
     @override

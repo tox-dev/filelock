@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from filelock import SoftFileLock
+from filelock import MarkerSoftFileLock, SoftFileLock
 from filelock._identity import process_start_token
 from filelock._soft._records import (
     _MAX_LOCK_FILE_SIZE,
@@ -38,6 +38,43 @@ def test_pid_without_a_lock_file(lock_path: Path) -> None:
 def test_pid(lock_path: Path, content: bytes, expected: int | None) -> None:
     lock_path.write_bytes(content)
     assert SoftFileLock(lock_path).pid == expected
+
+
+@pytest.mark.requires_hard_links  # pragma: needs hard-link
+@pytest.mark.parametrize(
+    ("lock_type", "record"),
+    [
+        pytest.param(SoftFileLock, "123456\nSECRET\n", id="soft"),
+        pytest.param(MarkerSoftFileLock, "filelock/2\npid=123456\nhost=SECRET\nmode=exclusive\n", id="marker"),
+    ],
+)
+def test_pid_of_a_hard_linked_marker(
+    tmp_path: Path, lock_path: Path, lock_type: type[SoftFileLock], record: str
+) -> None:
+    (private := tmp_path / "private.dat").write_text(record, encoding="ascii")
+    lock_path.hardlink_to(private)
+    assert lock_type(lock_path).pid is None
+
+
+@pytest.mark.parametrize(
+    ("lock_type", "record"),
+    [
+        pytest.param(SoftFileLock, holder_record(os.getpid()), id="soft"),
+        pytest.param(MarkerSoftFileLock, f"filelock/2\npid={os.getpid()}\nhost={HOST}\nmode=exclusive\n", id="marker"),
+    ],
+)
+def test_pid_with_a_reported_link_count_of_zero(
+    lock_path: Path, mocker: MockerFixture, lock_type: type[SoftFileLock], record: str
+) -> None:
+    lock_path.write_text(record, encoding="utf-8")
+    real_fstat = os.fstat
+
+    def no_links(fd: int) -> os.stat_result:
+        # Some FUSE filesystems report a link count of zero for an open file.
+        return os.stat_result((*real_fstat(fd)[:3], 0, *real_fstat(fd)[4:]))
+
+    mocker.patch("os.fstat", autospec=True, side_effect=no_links)
+    assert lock_type(lock_path).pid == os.getpid()
 
 
 def test_pid_while_locked(lock_path: Path) -> None:
