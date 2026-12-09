@@ -156,7 +156,7 @@ def test_write_head_replaces_the_previous_record(tmp_path: Path, mocker: MockerF
     (target := tmp_path / "HEAD").write_bytes(b"old")
     (tmp_path / "epoch").write_bytes(_EPOCH)
     OsFiles(str(tmp_path / "x.lock")).write_head(str(target), "stage", b"new", epoch=_EPOCH)
-    assert (target.read_bytes(), sorted(tmp_path.iterdir())) == (b"new", [target, tmp_path / "epoch"])
+    assert (target.read_bytes(), {path.name for path in tmp_path.iterdir()}) == (b"new", {"HEAD", "epoch"})
     unlink.assert_not_called()
 
 
@@ -190,7 +190,7 @@ def test_write_head_cleans_up_a_failed_update(tmp_path: Path, mocker: MockerFixt
     mocker.patch(operation, autospec=True, side_effect=PermissionError("in use"))
     with pytest.raises(PermissionError, match="in use"):
         OsFiles(str(tmp_path / "x.lock")).write_head(str(target), "stage", b"new", epoch=_EPOCH)
-    assert (target.read_bytes(), sorted(tmp_path.iterdir())) == (b"old", [target, tmp_path / "epoch"])
+    assert (target.read_bytes(), {path.name for path in tmp_path.iterdir()}) == (b"old", {"HEAD", "epoch"})
 
 
 def test_write_head_keeps_a_rename_that_landed_before_an_error(tmp_path: Path, mocker: MockerFixture) -> None:
@@ -205,7 +205,7 @@ def test_write_head_keeps_a_rename_that_landed_before_an_error(tmp_path: Path, m
     (tmp_path / "epoch").write_bytes(_EPOCH)
     with pytest.raises(OSError, match="rename reply lost"):
         OsFiles(str(tmp_path / "x.lock")).write_head(str(target), "stage", b"new", epoch=_EPOCH)
-    assert (target.read_bytes(), sorted(tmp_path.iterdir())) == (b"new", [target, tmp_path / "epoch"])
+    assert (target.read_bytes(), {path.name for path in tmp_path.iterdir()}) == (b"new", {"HEAD", "epoch"})
 
 
 def test_overwrite_rewrites_the_record_it_created(tmp_path: Path) -> None:

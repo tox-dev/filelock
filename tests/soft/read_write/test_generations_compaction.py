@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 from filelock._soft._read_write import _generations as protocol_mod
-from filelock._soft._read_write._generations import Snapshot
+from filelock._soft._read_write._generations import GenerationLog, Snapshot
 from filelock._soft._read_write._storage import OsFiles
 
 from .conftest import FIRST, SECOND, committed, make_participant
@@ -120,3 +120,18 @@ def test_latest_on_a_current_head_reads_it_then_probes_one_name(
         f"{2:020d}",
         f"{3:020d}",
     ]
+
+
+@pytest.mark.requires_hard_links
+def test_a_log_without_an_epoch_keeps_a_late_record(lock_file: str, files: OsFiles, root: str) -> None:
+    # Without an epoch nothing tells this log's records apart from those of a directory renamed into place.
+    files.prepare(root)
+    Path(root, "gen").rmdir()
+    log = GenerationLog(files, lock_file, root)
+    log.latest()
+    Path(root, "gen").mkdir()
+    Path(root, "gen", f"{100:020d}").write_bytes(Snapshot(generation=100, writer=None, readers=frozenset()).encode())
+    assert (
+        log.commit(Snapshot(generation=1, writer=FIRST, readers=frozenset())),
+        sorted(entry.name for entry in Path(root, "gen").iterdir()),
+    ) == (False, [f"{1:020d}", f"{100:020d}"])

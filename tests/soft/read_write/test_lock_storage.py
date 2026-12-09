@@ -283,10 +283,11 @@ def test_directory_renamed_into_place_after_the_check_keeps_its_files(  # pragma
             yield entries
         listed.append(target)
         if len(listed) == checks:
+            mocker.stop(listing)
             root.parent.rename(tmp_path / "aside")
             (tmp_path / "victim").rename(root.parent)
 
-    mocker.patch.object(storage_mod.os, "scandir", autospec=True, side_effect=swap_after_a_check)
+    listing = mocker.patch.object(storage_mod.os, "scandir", autospec=True, side_effect=swap_after_a_check)
     with pytest.raises(SoftFileLockProtocolError, match=refusal):
         lock.acquire_read(timeout=0.5)
     aside = _tree(tmp_path / "aside")

@@ -187,9 +187,9 @@ def test_missing_generation_directory_before_staging(
     create = OsFiles.create
 
     def remove_before_create(files: OsFiles, path: str, data: bytes, *, durable: bool = False) -> tuple[int, int]:
-        if Path(path).name.startswith(".commit-"):
-            mocker.stop(interrupt)
-            shutil.rmtree(Path(path).parent)
+        # Holder records have their own method, so the first create stages a commit.
+        mocker.stop(interrupt)
+        shutil.rmtree(Path(path).parent)
         return create(files, path, data, durable=durable)
 
     interrupt = mocker.patch.object(OsFiles, "create", autospec=True, side_effect=remove_before_create)
