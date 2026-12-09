@@ -170,9 +170,11 @@ class AsyncSoftReadWriteLock(AsyncReadWriteBase[SoftReadWriteLock]):
     @override
     def _joinable(self, mode: Literal["read", "write"], /) -> bool:
         self._raise_if_unusable()
+        if not self._backend_holds():
+            return False
         if (compromise := self._lock.compromise) is not None:
             raise lost_hold_error(self.lock_file, mode, compromise)
-        return self._backend_holds()
+        return True
 
     @override
     def _reset_after_fork_in_child(self) -> None:  # pragma: forked child
