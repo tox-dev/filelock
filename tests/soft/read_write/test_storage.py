@@ -56,8 +56,25 @@ def test_open_other_errors_propagate(
         call(OsFiles(str(tmp_path / "x.lock")), str(tmp_path / "absent"))
 
 
-def test_read_non_regular_file_is_empty(tmp_path: Path) -> None:
-    # The null device provides a non-regular file on every supported platform.
+@pytest.mark.skipif(not CAPABILITIES["fifo"], reason="needs os.mkfifo")
+def test_read_non_regular_file_is_empty(tmp_path: Path) -> None:  # pragma: needs fifo
+    # read() vets the two directories above its path; for the null device that reaches `/`, which some build roots fail.
+    assert sys.platform != "win32"  # skipped there; narrows os.mkfifo and os.O_NONBLOCK for the type checker
+    os.mkfifo(record := tmp_path / "record")
+    # The open reader keeps the written bytes buffered, so only the type check stops read() from returning them.
+    reader = os.open(record, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        writer = os.open(record, os.O_WRONLY | os.O_NONBLOCK)
+        os.write(writer, b"payload")
+        os.close(writer)
+        assert OsFiles(str(tmp_path / "x.lock")).read(str(record)) == b""
+    finally:
+        os.close(reader)
+
+
+@pytest.mark.skipif(CAPABILITIES["fifo"], reason="covered by FIFO test where os.mkfifo is available")
+def test_read_non_regular_file_is_empty_without_fifo(tmp_path: Path) -> None:  # pragma: lacks fifo
+    # The null device provides a non-regular file where FIFOs are unavailable.
     assert OsFiles(str(tmp_path / "x.lock")).read(os.devnull) == b""
 
 
