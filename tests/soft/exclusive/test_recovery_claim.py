@@ -405,3 +405,71 @@ def test_stale_break_releases_the_registration_when_recovery_is_interrupted(  # 
         lock_type(lock).acquire(blocking=False)
 
     assert (released, lock.read_text(encoding="utf-8"), sorted(tmp_path.iterdir())) == (True, foreign, [lock])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot exchange two names")
+@STALE_BREAKERS
+@NEEDS_STALE_RECLAIM
+def test_stale_break_recovers_at_most_64_dead_claims_per_poll(  # pragma: win32 no cover
+    tmp_path: Path, lock_type: type[SoftFileLock], record: str, mocker: MockerFixture
+) -> None:
+    (lock := tmp_path / "test.lock").write_text(record, encoding="utf-8")
+    for token in range(200):
+        lock.with_name(f"test.lock.restore.{DEAD_PID - 1}.{token:032x}").write_text(record, encoding="utf-8")
+    probe = mocker.patch("os.kill", side_effect=os.kill, autospec=True)
+    with pytest.raises(Timeout):
+        lock_type(lock).acquire(blocking=False)
+
+    assert (
+        probe.call_count <= 65,
+        lock.read_text(encoding="utf-8"),
+        len(list(tmp_path.glob("test.lock.restore.*"))),
+    ) == (
+        True,
+        record,
+        136,
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot exchange two names")
+@STALE_BREAKERS
+@NEEDS_STALE_RECLAIM
+@pytest.mark.parametrize(
+    ("count", "timeout"),
+    [
+        pytest.param(64, 0, id="one-poll"),
+        pytest.param(200, 10, id="several-polls"),
+    ],
+)
+def test_stale_break_recovers_after_draining_dead_claims(  # pragma: win32 no cover
+    tmp_path: Path, lock_type: type[SoftFileLock], record: str, count: int, timeout: float
+) -> None:
+    (lock := tmp_path / "test.lock").write_text(record, encoding="utf-8")
+    for token in range(count):
+        lock.with_name(f"test.lock.restore.{DEAD_PID - 1}.{token:032x}").write_text(record, encoding="utf-8")
+    with lock_type(lock).acquire(timeout=timeout):
+        left: Final[list[Path]] = list(tmp_path.glob("test.lock.restore.*"))
+
+    assert left == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot exchange two names")
+@STALE_BREAKERS
+@NEEDS_STALE_RECLAIM
+@pytest.mark.parametrize(
+    "claim",
+    [
+        pytest.param("restore.0", id="restore-zero"),
+        pytest.param(f"restore.{2**31}", id="restore-oversized"),
+        pytest.param(f"break.{DEAD_PID - 5}", id="break-other-pid"),
+    ],
+)
+def test_stale_break_does_not_probe_names_that_are_never_claims(  # pragma: win32 no cover
+    tmp_path: Path, lock_type: type[SoftFileLock], record: str, claim: str, mocker: MockerFixture
+) -> None:
+    (lock := tmp_path / "test.lock").write_text(record, encoding="utf-8")
+    for token in range(5_000):
+        lock.with_name(f"test.lock.{claim}.{token:032x}").touch()
+    probe = mocker.patch("os.kill", side_effect=os.kill, autospec=True)
+    with lock_type(lock).acquire(blocking=False) as held:
+        assert (held.is_locked, probe.call_count) == (True, 1)

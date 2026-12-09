@@ -918,7 +918,8 @@ Once you have confirmed that no holder or breaker is active, you can call ``brea
 When the breaker PID is no longer running, the contender renames the record to ``<lock>.restore.<pid>.<token>`` with
 its own PID, so only one contender acts on it. A record whose recoverer died there is claimable again, and a claim a
 failed put-back left in the same process is retried on the next poll. It then exchanges back a marker whose owner is
-alive or cannot be proven dead, and removes one whose owner is dead.
+alive or cannot be proven dead, and removes one whose owner is dead. A poll stops looking after 64 break and restore
+names and recovers those. If more remain, the lock counts as held for that poll, and later polls work through the rest.
 
 Where the filesystem refuses that exchange, the lock counts as held until ``timeout`` or ``break_lock()``. A record
 another account owns under a sticky parent stays under its break name: that account could otherwise unlink it from the
