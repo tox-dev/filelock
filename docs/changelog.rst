@@ -6,6 +6,20 @@
 
 .. towncrier release notes start
 
+.. _release-4-4-1:
+
+********************
+ 4.4.1 (2026-12-09)
+********************
+
+.. _release-4-4-1-fixed:
+
+Fixed
+=====
+
+- :class:`~filelock.ReadWriteLock` logs the warning about a timeout too large for SQLite once per acquire instead of
+  four times (:pr:`1175`) by :user:`gaborbernat`.
+
 .. _release-4-4-0:
 
 ********************
