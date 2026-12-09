@@ -180,6 +180,7 @@ class ReadWriteLock(
         cancel_check: Callable[[], bool] | None = None,
     ) -> AcquireReturnProxy:
         timeout = resolve_read_write_timeout(timeout, blocking=blocking)
+        self._raise_if_unusable()
         start_time: Final[float] = time.monotonic()
         remaining = timeout
         max_transition_wait = 0.05
