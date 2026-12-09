@@ -173,7 +173,11 @@ class Participant:
         delay = 0.001
         with suppress(TreeReplacedError):
             try:
-                while self.token in (latest := self._log.latest()).members:
+                while True:
+                    # One stalled attempt says nothing about peers; only a loss that began late gives up.
+                    late = self._clock() >= give_up
+                    if self.token not in (latest := self._log.latest()).members:
+                        break
                     successor = Snapshot(
                         generation=latest.generation + 1,
                         writer=None if latest.writer == self.token else latest.writer,
@@ -181,10 +185,14 @@ class Participant:
                     )
                     if self._log.commit(successor):
                         break
-                    if (remaining := give_up - self._clock()) <= 0:
+                    if late:
+                        # A peer evicted it, or our commit landed but reported a loss.
+                        if self.token not in self._log.latest().members:
+                            break
                         msg = "could not withdraw holder from generation log before its stale threshold"
                         raise SoftFileLockProtocolError(self._log.lock_file, None, msg)
-                    sleep(min(delay, remaining))
+                    if (remaining := give_up - self._clock()) > 0:
+                        sleep(min(delay, remaining))
                     delay = min(delay * 2, 0.01)
             finally:
                 self._entered = False
