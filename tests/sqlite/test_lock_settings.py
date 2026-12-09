@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -31,6 +32,7 @@ pytestmark: Final[pytest.MarkDecorator] = pytest.mark.usefixtures("clear_sqlite_
         pytest.param(1.0, True, 2.0, 0, id="expired"),
         pytest.param(0.0, True, 0.0, 0, id="zero"),
         pytest.param(3_000_000.0, True, 0.0, 1_999_999_999, id="clamped"),
+        pytest.param(sys.float_info.max, True, 0.0, 1_999_999_999, id="clamped-overflow"),
     ],
 )
 def test_timeout_for_sqlite(timeout: float, blocking: bool, already_waited: float, milliseconds: int) -> None:
