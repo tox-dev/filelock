@@ -7,6 +7,7 @@ import pytest
 
 from filelock import AsyncSoftReadWriteLock, SoftReadWriteLock, Timeout
 from tests.capability_marks import XFAIL_WITHOUT_COROUTINE_CANCELLATION
+from tests.read_write_helpers import ASYNC_READ_WRITE_ENTER
 
 from .async_helpers import BackendGate, make_async_lock, members
 
@@ -14,6 +15,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pytest_mock import MockerFixture
+
+    from tests.read_write_helpers import ReadWriteEnter
 
 
 pytestmark: Final[list[pytest.MarkDecorator]] = [
@@ -197,3 +200,62 @@ async def test_async_release_cancellation_surfaces_a_failed_release(tmp_path: Pa
     assert isinstance(release_error.__context__, asyncio.CancelledError)
     mocker.stopall()
     await lock.close()
+
+
+@ASYNC_READ_WRITE_ENTER
+@pytest.mark.parametrize("mode", [pytest.param("read", id="read"), pytest.param("write", id="write")])
+@pytest.mark.asyncio
+async def test_async_context_release_failure_keeps_body_error(
+    tmp_path: Path, mocker: MockerFixture, mode: Literal["read", "write"], enter: ReadWriteEnter
+) -> None:
+    lock = make_async_lock(tmp_path)
+    body_error = ValueError("body failed")
+    release_error = RuntimeError("release failed")
+    BackendGate(mocker, "_release_level_of", SoftReadWriteLock._release_level_of, fail_with=release_error).resume()
+
+    with pytest.raises(RuntimeError, match="release failed") as info:
+        async with enter(lock, mode):
+            raise body_error
+
+    assert (info.value, release_error.__context__) == (release_error, body_error)
+    mocker.stopall()
+    await lock.close()
+
+
+@ASYNC_READ_WRITE_ENTER
+@pytest.mark.parametrize("mode", [pytest.param("read", id="read"), pytest.param("write", id="write")])
+@pytest.mark.asyncio
+@XFAIL_WITHOUT_COROUTINE_CANCELLATION
+async def test_async_context_cancellation_preserves_body_and_release_contexts(
+    tmp_path: Path, mocker: MockerFixture, mode: Literal["read", "write"], enter: ReadWriteEnter
+) -> None:
+    lock = make_async_lock(tmp_path)
+    body_error = ValueError("body failed")
+    prior_error = LookupError("prior release failure")
+    release_error = RuntimeError("release failed")
+    release_error.__context__ = prior_error
+    gate = BackendGate(mocker, "_release_level_of", SoftReadWriteLock._release_level_of, fail_with=release_error)
+
+    async def fail_in_context() -> None:
+        async with enter(lock, mode):
+            raise body_error
+
+    task = asyncio.create_task(fail_in_context())
+    await gate.started.wait()
+    task.cancel("cancel release")
+    gate.resume()
+    with pytest.raises(RuntimeError, match="release failed") as info:
+        await task
+
+    cancellation = release_error.__context__
+    assert isinstance(cancellation, asyncio.CancelledError)
+    assert (info.value, cancellation.args, cancellation.__context__, prior_error.__context__) == (
+        release_error,
+        ("cancel release",),
+        prior_error,
+        body_error,
+    )
+    assert members(tmp_path)
+    mocker.stopall()
+    await lock.close()
+    assert members(tmp_path) == []

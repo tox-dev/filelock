@@ -26,7 +26,7 @@ from concurrent import futures
 from concurrent.futures import Future as ConcurrentFuture
 from typing import TYPE_CHECKING, Final, Generic, Literal, ParamSpec, TypeVar, cast
 
-from filelock._core import ForkResettable, ReadWriteBackend, Timeout, ensure_current_process
+from filelock._core import ForkResettable, ReadWriteBackend, Timeout, append_exception_context, ensure_current_process
 from filelock._native import UnixFileLock, WindowsFileLock
 from filelock._soft import SoftFileLease, SoftFileLock, StrictSoftFileLock
 
@@ -314,7 +314,12 @@ class AsyncReadWriteProxy(Generic[_LockT]):
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        await self.lock.release()
+        try:
+            await self.lock.release()
+        except BaseException as release_error:
+            if exc_value is not None:
+                append_exception_context(release_error, exc_value)
+            raise
 
 
 __all__ = [

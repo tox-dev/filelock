@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 
 from filelock._async_lock import AsyncReadWriteBase, AsyncReadWriteProxy
 from filelock._core import (
-    append_exception_context,
     ensure_current_process,
     fork_transition,
     override,
@@ -73,15 +72,8 @@ class AsyncReadWriteLock(AsyncReadWriteBase[ReadWriteLock]):
         :param blocking: wait on contention, or ``None`` for the instance default
         :yields: while the lock is held
         """
-        await self.acquire_read(timeout, blocking=blocking)
-        body_error: BaseException | None = None
-        try:
+        async with await self.acquire_read(timeout, blocking=blocking):
             yield
-        except BaseException as error:
-            body_error = error
-            raise
-        finally:
-            await self._release_in_context(body_error)
 
     async def acquire_read(
         self, timeout: float | None = None, *, blocking: bool | None = None
@@ -124,14 +116,6 @@ class AsyncReadWriteLock(AsyncReadWriteBase[ReadWriteLock]):
             blocking=self.blocking if blocking is None else blocking,
         )
 
-    async def _release_in_context(self, body_error: BaseException | None) -> None:
-        try:
-            await self.release()
-        except BaseException as release_error:
-            if body_error is not None:
-                append_exception_context(release_error, body_error)
-            raise
-
     @asynccontextmanager
     async def write_lock(self, timeout: float | None = None, *, blocking: bool | None = None) -> AsyncGenerator[None]:
         """
@@ -141,15 +125,8 @@ class AsyncReadWriteLock(AsyncReadWriteBase[ReadWriteLock]):
         :param blocking: wait on contention, or ``None`` for the instance default
         :yields: while the lock is held
         """
-        await self.acquire_write(timeout, blocking=blocking)
-        body_error: BaseException | None = None
-        try:
+        async with await self.acquire_write(timeout, blocking=blocking):
             yield
-        except BaseException as error:
-            body_error = error
-            raise
-        finally:
-            await self._release_in_context(body_error)
 
     async def acquire_write(
         self, timeout: float | None = None, *, blocking: bool | None = None

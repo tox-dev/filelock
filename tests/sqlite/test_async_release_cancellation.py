@@ -11,13 +11,15 @@ import pytest
 from filelock import AsyncReadWriteLock
 from tests.async_lock.cancellation import assert_cancellation_message
 from tests.capability_marks import XFAIL_WITHOUT_COROUTINE_CANCELLATION
-from tests.read_write_helpers import OPPOSITE_MODE, assert_read_write_lock_state
+from tests.read_write_helpers import ASYNC_READ_WRITE_ENTER, OPPOSITE_MODE, assert_read_write_lock_state
 from tests.sqlite.async_helpers import fail_rollback, patch_connection, pause_rollback
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from pytest_mock import MockerFixture
+
+    from tests.read_write_helpers import ReadWriteEnter
 
 
 # Each peer probe starts a process and waits for it to exit.
@@ -135,11 +137,32 @@ async def test_cancellation_surfaces_rollback_error(
         executor.submit(int)
 
 
+@ASYNC_READ_WRITE_ENTER
+@pytest.mark.parametrize("mode", [pytest.param("read", id="read"), pytest.param("write", id="write")])
+@pytest.mark.asyncio
+async def test_context_rollback_failure_keeps_body_error(
+    lock_file: str, mocker: MockerFixture, mode: Literal["read", "write"], enter: ReadWriteEnter
+) -> None:
+    finish_rollback = threading.Event()
+    finish_rollback.set()
+    body_error = ValueError("body failed")
+    rollback_error = fail_rollback(mocker, asyncio.get_running_loop(), asyncio.Event(), finish_rollback)
+    lock = AsyncReadWriteLock(lock_file, is_singleton=False)
+
+    with pytest.raises(sqlite3.OperationalError, match="rollback failed") as info:
+        async with enter(lock, mode):
+            raise body_error
+
+    assert (info.value, rollback_error.__context__) == (rollback_error, body_error)
+    await lock.close()
+
+
+@ASYNC_READ_WRITE_ENTER
 @pytest.mark.parametrize("mode", [pytest.param("read", id="read"), pytest.param("write", id="write")])
 @pytest.mark.asyncio
 @XFAIL_WITHOUT_COROUTINE_CANCELLATION
 async def test_context_cancellation_preserves_body_and_rollback_contexts(
-    lock_file: str, mocker: MockerFixture, mode: Literal["read", "write"]
+    lock_file: str, mocker: MockerFixture, mode: Literal["read", "write"], enter: ReadWriteEnter
 ) -> None:
     rollback_started = asyncio.Event()
     finish_rollback = threading.Event()
@@ -155,7 +178,7 @@ async def test_context_cancellation_preserves_body_and_rollback_contexts(
     lock = AsyncReadWriteLock(lock_file, is_singleton=False)
 
     async def fail_in_context() -> None:
-        async with lock.read_lock() if mode == "read" else lock.write_lock():
+        async with enter(lock, mode):
             raise body_error
 
     task = asyncio.create_task(fail_in_context())
