@@ -37,6 +37,7 @@ from ._transactions import CANCEL_POLL_INTERVAL, DatabaseTransaction, Operation,
 if TYPE_CHECKING:
     import pathlib
     from collections.abc import Callable, Generator
+    from typing import Self
 
 
 class _Hold:
@@ -124,9 +125,7 @@ class ReadWriteLock(
             self._open_waiting(5.0, cancel_check=None).close()
 
     @classmethod
-    def get_lock(
-        cls, lock_file: str | os.PathLike[str], timeout: float = -1, *, blocking: bool = True
-    ) -> ReadWriteLock:
+    def get_lock(cls, lock_file: str | os.PathLike[str], timeout: float = -1, *, blocking: bool = True) -> Self:
         """
         Get the singleton lock for this path.
 
@@ -153,7 +152,7 @@ class ReadWriteLock(
         finally:
             self.release()
 
-    def acquire_read(self, timeout: float | None = None, *, blocking: bool | None = None) -> AcquireReturnProxy:
+    def acquire_read(self, timeout: float | None = None, *, blocking: bool | None = None) -> AcquireReturnProxy[Self]:
         """
         Acquire a shared read lock. Repeated acquisitions by the same thread each require a release.
 
@@ -178,7 +177,7 @@ class ReadWriteLock(
         blocking: bool,
         holder: int | None = None,
         cancel_check: Callable[[], bool] | None = None,
-    ) -> AcquireReturnProxy:
+    ) -> AcquireReturnProxy[Self]:
         timeout = resolve_read_write_timeout(timeout, blocking=blocking)
         self._raise_if_unusable()
         start_time: Final[float] = time.monotonic()
@@ -237,7 +236,7 @@ class ReadWriteLock(
         blocking: bool,
         holder: int | None,
         cancel_check: Callable[[], bool] | None,
-    ) -> AcquireReturnProxy:
+    ) -> AcquireReturnProxy[Self]:
         with fork_transition():
             self._raise_if_unusable()
             operation_pid = GETPID()
@@ -273,7 +272,7 @@ class ReadWriteLock(
                 with self._internal_lock:
                     self._acquisition_thread_ids.discard(thread_id)
 
-    def _validate_reentrant(self, mode: Literal["read", "write"], holder: int) -> AcquireReturnProxy:
+    def _validate_reentrant(self, mode: Literal["read", "write"], holder: int) -> AcquireReturnProxy[Self]:
         if self._hold.mode != mode:
             opposite = "write" if mode == "read" else "read"
             if holder == self._hold.write_thread_id or holder in self._hold.read_depths:
@@ -315,7 +314,7 @@ class ReadWriteLock(
         *,
         blocking: bool,
         operation: Operation,
-    ) -> AcquireReturnProxy:
+    ) -> AcquireReturnProxy[Self]:
         # Another thread can take the hold while we wait for the transaction lock.
         with self._internal_lock:
             if self._holds_level():
@@ -428,7 +427,7 @@ class ReadWriteLock(
         finally:
             self.release()
 
-    def acquire_write(self, timeout: float | None = None, *, blocking: bool | None = None) -> AcquireReturnProxy:
+    def acquire_write(self, timeout: float | None = None, *, blocking: bool | None = None) -> AcquireReturnProxy[Self]:
         """
         Acquire an exclusive write lock. Only its owning thread can reenter or release it.
 
