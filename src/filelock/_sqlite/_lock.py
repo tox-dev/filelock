@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-__lazy_modules__ = ["filelock._filesystem", "sqlite3"]
+__lazy_modules__ = ["filelock._filesystem", "logging", "sqlite3"]
 
+import logging
 import os
 import sqlite3
 import threading
@@ -32,7 +33,13 @@ from filelock._filesystem import ensure_directory_exists
 from ._connection import PROBE_DESCRIPTORS
 from ._fork import CONNECTION_ESCROW, FORKED_DATABASES, GETPID, ReadWriteLockMeta, install_hooks, sqlite_transition
 from ._links import LINK_SWEEPS
-from ._transactions import CANCEL_POLL_INTERVAL, DatabaseTransaction, Operation, timeout_for_sqlite
+from ._transactions import (
+    CANCEL_POLL_INTERVAL,
+    MAX_SQLITE_TIMEOUT_MS,
+    DatabaseTransaction,
+    Operation,
+    timeout_for_sqlite,
+)
 
 if TYPE_CHECKING:
     import pathlib
@@ -188,6 +195,12 @@ class ReadWriteLock(
         # Recreating a removed directory during a wait could split contenders across two databases.
         if fresh:
             ensure_directory_exists(self._canonical_path)
+            if blocking and timeout * 1000 > MAX_SQLITE_TIMEOUT_MS:
+                logging.getLogger("filelock").warning(
+                    "timeout %s is too large for SQLite, which supports at most %s ms per wait",
+                    timeout,
+                    MAX_SQLITE_TIMEOUT_MS,
+                )
         while True:
             # Bound each SQLite wait while other Python threads could be waiting to fork.
             final = (
