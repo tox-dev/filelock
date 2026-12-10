@@ -6,6 +6,40 @@
 
 .. towncrier release notes start
 
+.. _release-4-5-0:
+
+********************
+ 4.5.0 (2026-12-10)
+********************
+
+.. _release-4-5-0-added:
+
+Added
+=====
+
+- Type checkers preserve the concrete :class:`~filelock.ReadWriteLock` or :class:`~filelock.SoftReadWriteLock` subclass
+  when constructing a lock or calling ``get_lock()``. The ``lock`` attribute and context manager returned by
+  ``acquire_read()`` and ``acquire_write()`` expose that same type (:pr:`1191`) by :user:`arod19`, Gemini and
+  :user:`gaborbernat`.
+
+.. _release-4-5-0-fixed:
+
+Fixed
+=====
+
+- Closing a :class:`~filelock.SoftReadWriteLock` while an acquire waits for another thread on the same instance prevents
+  that acquire from writing to the lock directory once its turn arrives (:pr:`1192`) by :user:`arod19`, Gemini and
+  :user:`gaborbernat`.
+- :class:`~filelock.ReadWriteLock` now warns about timeouts above SQLite's limit even when other threads are running
+  (:pr:`1193`) by :user:`gaborbernat`.
+- On Windows, :class:`~filelock.ReadWriteLock` no longer lets its database be deleted or renamed while a lock is held in
+  a directory other accounts can write. Before, a deleted database let the next writer create a fresh file and acquire
+  while the first writer still held its lock (:pr:`1195`) by :user:`gaborbernat`.
+- On Windows, :class:`~filelock.ReadWriteLock` no longer treats the database directory as private when another account
+  gets write access through an ACL entry other than a plain allow entry, such as an object entry. Every entry kind that
+  allows access now counts, so the lock opens the database through its private link in that case. A directory whose
+  entries for trusted accounts use such a kind now also gets the private link (:pr:`1194`) by :user:`gaborbernat`.
+
 .. _release-4-4-2:
 
 ********************

@@ -1,2 +1,0 @@
-Closing a :class:`~filelock.SoftReadWriteLock` while an acquire waits for another thread on the same instance
-prevents that acquire from writing to the lock directory once its turn arrives.
