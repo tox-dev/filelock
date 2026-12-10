@@ -199,7 +199,7 @@ class DatabaseTransaction:
             self._raise_if_database_replaced(connection)
 
     def _raise_if_database_replaced(self, connection: ForkSafeConnection) -> None:
-        # SQLite opens Windows databases without delete sharing.
+        # On Windows an open handle on the database name, SQLite's or the one kept beside its link, denies deletes.
         if (identity := connection.database_identity) is None:  # pragma: win32 cover
             return
         try:  # pragma: win32 no cover
