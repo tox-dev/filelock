@@ -48,25 +48,32 @@ def test_windows_private_link_pin_rejects_junction(  # pragma: win32 cover
 
 @pytest.mark.skipif(sys.platform != "win32", reason="a Windows directory is shared through its ACL")
 @pytest.mark.parametrize(
-    ("ace_type", "between", "trustee", "private"),
+    ("ace_type", "flags", "mask", "between", "trustee", "private"),
     [
-        pytest.param(0, b"", _EVERYONE, False, id="allowed"),
-        pytest.param(1, b"", _EVERYONE, True, id="denied"),
-        pytest.param(4, struct.pack("<HH", 1, 0) + _EVERYONE, _EVERYONE, False, id="allowed-compound"),
-        pytest.param(5, bytes(4), _EVERYONE, False, id="allowed-object"),
-        pytest.param(6, bytes(4), _EVERYONE, True, id="denied-object"),
-        pytest.param(9, b"", _EVERYONE, False, id="allowed-callback"),
-        pytest.param(10, b"", _EVERYONE, True, id="denied-callback"),
-        pytest.param(11, bytes(4), _EVERYONE, False, id="allowed-callback-object"),
-        pytest.param(12, bytes(4), _EVERYONE, True, id="denied-callback-object"),
-        pytest.param(0x20, b"", _EVERYONE, False, id="unknown"),
-        pytest.param(0, b"", _SYSTEM, True, id="allowed-system"),
+        pytest.param(0, 0, 0x2, b"", _EVERYONE, False, id="allowed"),
+        pytest.param(1, 0, 0x2, b"", _EVERYONE, True, id="denied"),
+        pytest.param(2, 0, 0x2, b"", _EVERYONE, True, id="audit"),
+        pytest.param(4, 0, 0x2, struct.pack("<HH", 1, 0) + _EVERYONE, _EVERYONE, False, id="allowed-compound"),
+        pytest.param(5, 0, 0x2, bytes(4), _EVERYONE, False, id="allowed-object"),
+        pytest.param(5, 0, 0x40, bytes(4), _EVERYONE, False, id="allowed-object-delete-child"),
+        pytest.param(5, 0, 0x10000000, bytes(4), _EVERYONE, False, id="allowed-object-generic-all"),
+        pytest.param(5, 0xB, 0x2, bytes(4), _EVERYONE, False, id="allowed-object-inherit-only"),
+        pytest.param(5, 0, 0x120089, bytes(4), _EVERYONE, True, id="allowed-object-read"),
+        pytest.param(6, 0, 0x2, bytes(4), _EVERYONE, True, id="denied-object"),
+        pytest.param(7, 0, 0x2, bytes(4), _EVERYONE, True, id="audit-object"),
+        pytest.param(9, 0, 0x2, b"", _EVERYONE, False, id="allowed-callback"),
+        pytest.param(10, 0, 0x2, b"", _EVERYONE, True, id="denied-callback"),
+        pytest.param(11, 0, 0x2, bytes(4), _EVERYONE, False, id="allowed-callback-object"),
+        pytest.param(12, 0, 0x2, bytes(4), _EVERYONE, True, id="denied-callback-object"),
+        pytest.param(13, 0, 0x2, b"", _EVERYONE, True, id="audit-callback"),
+        pytest.param(0x20, 0, 0x2, b"", _EVERYONE, False, id="unknown"),
+        pytest.param(0, 0, 0x2, b"", _SYSTEM, True, id="allowed-system"),
         # Only allowed and allowed-callback entries keep the SID right after the mask, so no other kind is trusted.
-        pytest.param(5, bytes(4), _SYSTEM, False, id="allowed-object-system"),
+        pytest.param(5, 0, 0x2, bytes(4), _SYSTEM, False, id="allowed-object-system"),
     ],
 )
-def test_windows_directory_privacy_counts_every_entry_that_does_not_deny(  # pragma: win32 cover
-    tmp_path: Path, ace_type: int, between: bytes, trustee: bytes, private: bool
+def test_windows_directory_privacy_counts_every_entry_that_allows(  # pragma: win32 cover
+    tmp_path: Path, ace_type: int, flags: int, mask: int, between: bytes, trustee: bytes, private: bool
 ) -> None:
     assert sys.platform == "win32"
     # Full control for OWNER RIGHTS keeps the directory removable once the test ends.
@@ -74,7 +81,7 @@ def test_windows_directory_privacy_counts_every_entry_that_does_not_deny(  # pra
     entries = (
         struct.pack("<BBHI", 0, 0, 8 + len(owner_rights), 0x1F01FF)
         + owner_rights
-        + struct.pack("<BBHI", ace_type, 0, 8 + len(between) + len(trustee), 0x2)  # FILE_ADD_FILE
+        + struct.pack("<BBHI", ace_type, flags, 8 + len(between) + len(trustee), mask)
         + between
         + trustee
     )

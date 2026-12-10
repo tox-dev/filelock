@@ -486,8 +486,9 @@ must support hard links, or the lock raises :class:`OSError`. Where it does not,
 the database in a directory other accounts cannot create files in. The per-user temporary directory and
 ``%LOCALAPPDATA%`` qualify, ``C:\Windows\Temp`` and ``C:\Users\Public`` do not.
 
-The lock reads the ACL only when it opens, so it trusts every account that could change the ACL (``WRITE_DAC``) before
-then: such an account can add files and then remove its own entry. Grant that right only to trusted accounts.
+The lock reads the ACL only when it opens, so it trusts every account that could change the ACL or owner (``WRITE_DAC``
+or ``WRITE_OWNER``) before then: such an account can add files and then remove its own entry. Grant those rights only to
+trusted accounts.
 
 .. code-block:: python
 
