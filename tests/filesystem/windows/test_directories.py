@@ -53,6 +53,7 @@ def test_windows_private_link_pin_rejects_junction(  # pragma: win32 cover
         pytest.param(0, 0, 0x2, b"", _EVERYONE, False, id="allowed"),
         pytest.param(1, 0, 0x2, b"", _EVERYONE, True, id="denied"),
         pytest.param(2, 0, 0x2, b"", _EVERYONE, True, id="audit"),
+        pytest.param(3, 0, 0x2, b"", _EVERYONE, True, id="alarm"),
         pytest.param(4, 0, 0x2, struct.pack("<HH", 1, 0) + _EVERYONE, _EVERYONE, False, id="allowed-compound"),
         pytest.param(5, 0, 0x2, bytes(4), _EVERYONE, False, id="allowed-object"),
         pytest.param(5, 0, 0x40, bytes(4), _EVERYONE, False, id="allowed-object-delete-child"),
@@ -66,6 +67,9 @@ def test_windows_private_link_pin_rejects_junction(  # pragma: win32 cover
         pytest.param(11, 0, 0x2, bytes(4), _EVERYONE, False, id="allowed-callback-object"),
         pytest.param(12, 0, 0x2, bytes(4), _EVERYONE, True, id="denied-callback-object"),
         pytest.param(13, 0, 0x2, b"", _EVERYONE, True, id="audit-callback"),
+        pytest.param(0x11, 0, 0x2, b"", _EVERYONE, True, id="mandatory-label"),
+        pytest.param(0x14, 0, 0x2, b"", _EVERYONE, True, id="process-trust-label"),
+        pytest.param(0x16, 0, 0x2, b"", _EVERYONE, False, id="first-undefined"),
         pytest.param(0x20, 0, 0x2, b"", _EVERYONE, False, id="unknown"),
         pytest.param(0, 0, 0x2, b"", _SYSTEM, True, id="allowed-system"),
         # Only allowed and allowed-callback entries keep the SID right after the mask, so no other kind is trusted.
