@@ -597,7 +597,8 @@ fork. A reader can enter between those attempts.
 Leave the database file in place while any process may hold the lock. The lock lives on the file, not on its name, so
 after an unlink or a replace the next opener creates a fresh file and acquires at once while the old holder keeps its
 lock on the orphan. On POSIX an acquisition that sees the path replaced while it waited raises :class:`OSError` instead
-of taking a lock no later opener can see.
+of taking a lock no later opener can see. On Windows, deleting or renaming the database while a lock is held or being
+acquired raises :class:`PermissionError`.
 
 On POSIX, create :class:`~filelock.ReadWriteLock` and :class:`~filelock.AsyncReadWriteLock` in the main interpreter.
 Closing a database file descriptor in a subinterpreter can release another interpreter's SQLite lock. Construction in

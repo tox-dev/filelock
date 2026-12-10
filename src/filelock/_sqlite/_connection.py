@@ -64,6 +64,7 @@ def connect(database: str, *, factory: type[ForkSafeConnection], timeout: float)
     if sys.platform == "win32":  # pragma: win32 cover
         fd = _open_lock_database(database)
         link: LinkDirectory | None = None
+        handed_over = False
         try:
             _raise_if_unsupported_sqlite_format(fd, database)
             target = database
@@ -81,10 +82,14 @@ def connect(database: str, *, factory: type[ForkSafeConnection], timeout: float)
                 if link is not None:
                     remove_link_directory(link)
                 raise
-            connection.retain_link(link)
+            # NTFS checks delete sharing per name: with only SQLite's handle on the link, the database name could be
+            # deleted and the next opener would lock a fresh file. Flagged first: a leak beats closing a reused number.
+            handed_over = link is not None
+            connection.retain_link(link, fd if handed_over else None)
             return connection
         finally:
-            os.close(fd)
+            if not handed_over:
+                os.close(fd)
     return _connect_through_descriptor(  # pragma: win32 no cover
         database, factory=factory, timeout=timeout, owner=os.geteuid()
     )
@@ -203,6 +208,7 @@ class ForkSafeConnection(sqlite3.Connection):
     _database_directory: LinkDirectory | None
     database_identity: DatabaseIdentity | None = None
     _probe: _Probe | None = None
+    _name_fd: int | None = None
 
     @override
     def __new__(
@@ -230,6 +236,11 @@ class ForkSafeConnection(sqlite3.Connection):
                 return
             sqlite3.Connection.close(self)
             try:
+                if (name_fd := self._name_fd) is not None:  # pragma: win32 cover
+                    # Closed before the link goes: a filesystem checking delete sharing per file would refuse it.
+                    self._name_fd = None
+                    with suppress(OSError):
+                        os.close(name_fd)
                 if (directory := self._database_directory) is not None:  # pragma: needs posix-hard-link
                     self._database_directory = None
                     remove_link_directory(directory)
@@ -241,8 +252,9 @@ class ForkSafeConnection(sqlite3.Connection):
                 self._decrement_escrow = None
                 decrement(self)
 
-    def retain_link(self, directory: LinkDirectory | None) -> None:  # pragma: win32 cover
+    def retain_link(self, directory: LinkDirectory | None, name_fd: int | None) -> None:  # pragma: win32 cover
         self._database_directory = directory
+        self._name_fd = name_fd
 
     def retain_until_close(self, directory: LinkDirectory | None, probe: _Probe) -> None:  # pragma: win32 no cover
         self._database_directory = directory
