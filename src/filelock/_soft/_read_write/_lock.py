@@ -27,7 +27,7 @@ import threading
 import time
 from contextlib import contextmanager, suppress
 from functools import partial
-from typing import TYPE_CHECKING, ClassVar, Final
+from typing import TYPE_CHECKING, ClassVar, Final, TypeVar
 from weakref import WeakValueDictionary
 
 from filelock._async_lock import (
@@ -69,6 +69,9 @@ _ALL_INSTANCES: Final[WeakValueDictionary[int, SoftReadWriteLock]] = WeakValueDi
 _ALL_INSTANCES_LOCK: threading.Lock = threading.Lock()
 
 
+_SoftLock = TypeVar("_SoftLock", bound="SoftReadWriteLock")
+
+
 class _SoftRWMeta(type):
     _instances: WeakValueDictionary[str, SoftReadWriteLock]
     _instances_lock: threading.RLock
@@ -76,7 +79,7 @@ class _SoftRWMeta(type):
 
     @override
     def __call__(  # ruff:ignore[too-many-arguments]  # forwards the public constructor's documented parameters
-        cls,
+        cls: type[_SoftLock],
         lock_file: str | os.PathLike[str],
         timeout: float = -1,
         *,
@@ -86,7 +89,7 @@ class _SoftRWMeta(type):
         stale_threshold: float | None = None,
         poll_interval: float = 0.25,
         on_compromise: Callable[[LeaseCompromise], None] | None = None,
-    ) -> SoftReadWriteLock:
+    ) -> _SoftLock:
         ensure_current_process()
         check_blocking(blocking)
         timeout = seconds("timeout", timeout)
@@ -122,11 +125,11 @@ class _SoftRWMeta(type):
                 msg = f"Singleton lock created with a different on_compromise callback for {lock_file!s}"
                 raise ValueError(msg)
             validate_intervals(heartbeat_interval, stale_threshold, poll_interval)
-            return instance
+            return cast("_SoftLock", instance)
 
     def _create_singleton(
-        cls, normalized: str, lock_file: str | os.PathLike[str], create: Callable[[], SoftReadWriteLock]
-    ) -> SoftReadWriteLock:
+        cls, normalized: str, lock_file: str | os.PathLike[str], create: Callable[[], _SoftLock]
+    ) -> _SoftLock:
         registry = cls._instances_under_construction
         if normalized in registry:
             msg = f"Singleton lock construction is already active for {lock_file!s}"

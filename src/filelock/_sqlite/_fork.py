@@ -11,7 +11,7 @@ import sys
 import threading
 from contextlib import contextmanager
 from importlib import import_module
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, TypeVar, cast
 
 from filelock._core import (
     ForkResettable,
@@ -60,6 +60,9 @@ GETPID: Final[Callable[[], int]] = os.getpid
 _IS_PYPY: Final[bool] = sys.implementation.name == "pypy"
 
 
+_SqliteLock = TypeVar("_SqliteLock", bound="ReadWriteLock")
+
+
 class ReadWriteLockMeta(type):
     # Constructors and get_lock() must consult the same cache.
     _instances: WeakValueDictionary[pathlib.Path, ReadWriteLock]
@@ -73,13 +76,13 @@ class ReadWriteLockMeta(type):
 
     @override
     def __call__(
-        cls,
+        cls: type[_SqliteLock],
         lock_file: str | os.PathLike[str],
         timeout: float = -1,
         *,
         blocking: bool = True,
         is_singleton: bool = True,
-    ) -> ReadWriteLock:
+    ) -> _SqliteLock:
         cls._prepare_interpreter()
         check_blocking(blocking)
         timeout = seconds("timeout", timeout)
@@ -120,7 +123,7 @@ class ReadWriteLockMeta(type):
                     f" cannot be changed to timeout={timeout}, blocking={blocking}"
                 )
                 raise ValueError(msg)
-            return instance
+            return cast("_SqliteLock", instance)
 
     @staticmethod
     def _prepare_interpreter() -> None:

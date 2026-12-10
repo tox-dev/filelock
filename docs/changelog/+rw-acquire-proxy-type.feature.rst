@@ -1,3 +1,3 @@
-Entering the result of ``acquire_read()`` or ``acquire_write()`` on :class:`~filelock.ReadWriteLock` and
-:class:`~filelock.SoftReadWriteLock`, and that result's ``lock`` attribute, are now typed as the lock's own class
-instead of ``Any``/``Unknown``, matching :class:`~filelock.BaseFileLock` and :class:`~filelock.BaseAsyncFileLock`.
+Type checkers preserve the concrete :class:`~filelock.ReadWriteLock` or :class:`~filelock.SoftReadWriteLock` subclass
+when constructing a lock or calling ``get_lock()``. The ``lock`` attribute and context manager returned by
+``acquire_read()`` and ``acquire_write()`` expose that same type.

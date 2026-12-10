@@ -4,6 +4,7 @@ import shutil
 import sys
 import threading
 import time
+from contextlib import closing
 from errno import EWOULDBLOCK
 from importlib import import_module
 from multiprocessing import Event, Process, Value
@@ -436,13 +437,12 @@ def test_closed_read_write_lock_does_not_recreate_parent_directory(tmp_path: Pat
 
 
 def test_acquire_proxy_keeps_lock_type(tmp_path: Path) -> None:
-    lock = ReadWriteLock(tmp_path / "a.db", is_singleton=False)
-    try:
-        with lock.acquire_read() as locked_read:
-            assert_type(locked_read, ReadWriteLock)
-            assert locked_read is lock
-        with lock.acquire_write() as locked_write:
-            assert_type(locked_write, ReadWriteLock)
-            assert locked_write is lock
-    finally:
-        lock.close()
+    class CustomLock(ReadWriteLock):
+        pass
+
+    with closing(CustomLock(tmp_path / "data.lock")) as lock:
+        assert assert_type(CustomLock.get_lock(lock.lock_file), CustomLock) is lock
+        for acquire in (lock.acquire_read, lock.acquire_write):
+            proxy = acquire()
+            with proxy as held:
+                assert assert_type(proxy.lock, CustomLock) is assert_type(held, CustomLock) is lock
