@@ -35,6 +35,7 @@ if sys.platform == "win32":  # pragma: win32 cover
     from ._oplocks import (
         cancelling_oplock_wait,
         create_exclusive_non_reparse_fd,
+        create_exclusive_record_fd,
         open_for_delete_without_oplock_wait,
         open_read_without_oplock_wait,
         oplock_wait_cancelled,
@@ -46,6 +47,7 @@ if sys.platform == "win32":  # pragma: win32 cover
         "cancelling_oplock_wait",
         "create_deletable_fd",
         "create_exclusive_non_reparse_fd",
+        "create_exclusive_record_fd",
         "directory_is_private",
         "identity_at",
         "identity_of_fd",

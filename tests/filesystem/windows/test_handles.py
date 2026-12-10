@@ -42,10 +42,10 @@ def test_windows_transient_denial_is_retried_within_grace(tmp_path: Path, mocker
 
     statuses = [0xC0000022]
 
-    def deny_once(path: str, *, read_only: bool, owner_only: bool) -> tuple[int, int]:
+    def deny_once(path: str, mode: int) -> tuple[int, int]:
         if statuses:
             return 0, statuses.pop()
-        return real_nt_open(path, read_only=read_only, owner_only=owner_only)
+        return real_nt_open(path, mode)
 
     nt_open = mocker.patch("filelock._filesystem._windows._handles._nt_open", side_effect=deny_once, autospec=True)
     lock = FileLock(str(tmp_path / "a"), timeout=0)

@@ -26,6 +26,7 @@ __lazy_modules__ = [
 import contextlib
 import os
 import secrets
+import stat
 import sys
 import time
 from concurrent.futures import Future
@@ -285,7 +286,8 @@ class StrictSoftFileLock(TimedReleaseLock):
             path,
             claim_record(token),
             descriptors,
-            self._context.claim_deadline,
+            mode=self._open_mode() & ~(stat.S_IWGRP | stat.S_IWOTH),
+            deadline=self._context.claim_deadline,
         )
 
     def _unlink_owner_claims(

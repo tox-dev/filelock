@@ -164,12 +164,14 @@ def test_strict_soft_windows_claim_collision_keeps_peer(
         public_path: str,
         record: bytes,
         descriptors: dict[str, int],
+        *,
+        mode: int,
         deadline: float | None,
     ) -> int:
         if Path(public_path).name.startswith(f"{state}-"):
             write_foreign_claim(claims, token, state)
             raise FileExistsError(EEXIST, "peer claim exists")
-        return real_publish(private_path, public_path, record, descriptors, deadline)
+        return real_publish(private_path, public_path, record, descriptors, mode=mode, deadline=deadline)
 
     mocker.patch("secrets.token_hex", return_value=token, autospec=True)
     mocker.patch("filelock._soft._strict._lock.publish_deletable_claim", side_effect=collide, autospec=True)
@@ -198,7 +200,7 @@ def test_strict_soft_windows_failed_claim_publication_removes_private(tmp_path: 
     public.write_bytes(b"peer")
 
     with pytest.raises(FileExistsError):
-        publish_deletable_claim(lambda: str(private), str(public), b"owner", {})
+        publish_deletable_claim(lambda: str(private), str(public), b"owner", {}, mode=0o666)
 
     assert (private.exists(), public.read_bytes()) == (False, b"peer")
 
@@ -212,7 +214,7 @@ def test_strict_soft_windows_private_name_collision_preserves_peer(tmp_path: Pat
     private.write_bytes(b"peer")
 
     with pytest.raises(FileExistsError):
-        publish_deletable_claim(lambda: str(private), str(tmp_path / "public.claim"), b"owner", {})
+        publish_deletable_claim(lambda: str(private), str(tmp_path / "public.claim"), b"owner", {}, mode=0o666)
 
     assert private.read_bytes() == b"peer"
 

@@ -1277,9 +1277,10 @@ Windows has no mode bits. A new file inherits the ACL (access control list, the 
 directory. :class:`WindowsFileLock <filelock.WindowsFileLock>` honors the one ``mode`` that has a Windows counterpart: a
 ``mode`` without group and other bits, such as ``0o600``, creates the lock file with an ACL that grants access to its
 owner, ``SYSTEM`` and ``Administrators`` only, the ACL ``os.mkdir(mode=0o700)`` applies. The
-:class:`~filelock.ReadWriteLock` database, always ``0o600``, gets the same ACL. A file that already exists keeps its own
-ACL. Every other ``mode`` inherits the directory's ACL, as do the files of the soft locks, which ``os.open`` creates;
-restrict the directory's ACL to keep other accounts out.
+:class:`~filelock.ReadWriteLock` database, always ``0o600``, gets the same ACL. A soft lock's marker and a
+:class:`StrictSoftFileLock <filelock.StrictSoftFileLock>`'s sentinel and claims follow the same rule, so an owner-only
+``mode`` keeps the records that guide contenders out of the directory's ACL too. A file that already exists keeps its
+own ACL. Every other ``mode`` inherits the directory's ACL; restrict that ACL to keep other accounts out.
 
 An explicit ``mode`` must be an :class:`int` within ``0o000``-``0o777`` that grants the owner read and write;
 construction raises :class:`TypeError` for another type and :class:`ValueError` otherwise. A lock reopens, reads, and

@@ -96,9 +96,14 @@ def _patch_claim_publication(
             public_path: str,
             record: bytes,
             descriptors: dict[str, int],
+            *,
+            mode: int,
             deadline: float | None,
         ) -> int:
-            result = effect(public_path, lambda: real_publish(private_path, public_path, record, descriptors, deadline))
+            result = effect(
+                public_path,
+                lambda: real_publish(private_path, public_path, record, descriptors, mode=mode, deadline=deadline),
+            )
             assert result is not None
             return result
 

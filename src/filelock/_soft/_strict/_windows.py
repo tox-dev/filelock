@@ -27,15 +27,17 @@ if sys.platform == "win32":  # pragma: win32 cover
         from collections.abc import Callable
         from contextlib import AbstractContextManager
 
-    def publish_deletable_claim(
+    def publish_deletable_claim(  # ruff:ignore[too-many-arguments]  # one claim's names, record, registry and mode
         private_name: Callable[[], str],
         public_path: str,
         record: bytes,
         descriptors: dict[str, int],
+        *,
+        mode: int,
         deadline: float | None = None,
     ) -> int:
         private_path = private_name()
-        fd = create_deletable_fd(private_path)
+        fd = create_deletable_fd(private_path, mode)
         try:
             descriptors[public_path] = fd
             write_all(fd, record)

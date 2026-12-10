@@ -197,3 +197,26 @@ def test_windows_cancelling_oplock_wait_ends_a_call_that_still_waits() -> None:
     os.close(reader)
 
     assert (finished, isinstance(error, OSError)) == (True, True)
+
+
+@WINDOWS_ONLY  # pragma: win32 cover
+def test_create_exclusive_record_fd_refuses_an_occupied_name(tmp_path: Path) -> None:
+    assert sys.platform == "win32"
+    from filelock._filesystem._windows._oplocks import create_exclusive_record_fd
+
+    record = tmp_path / "record"
+    record.write_bytes(b"peer")
+
+    with pytest.raises(FileExistsError):
+        create_exclusive_record_fd(str(record), 0o600)
+
+    assert record.read_bytes() == b"peer"
+
+
+@WINDOWS_ONLY  # pragma: win32 cover
+def test_create_exclusive_record_fd_reports_a_missing_directory(tmp_path: Path) -> None:
+    assert sys.platform == "win32"
+    from filelock._filesystem._windows._oplocks import create_exclusive_record_fd
+
+    with pytest.raises(FileNotFoundError):
+        create_exclusive_record_fd(str(tmp_path / "gone" / "record"), 0o600)

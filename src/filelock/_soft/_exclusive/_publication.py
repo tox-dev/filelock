@@ -135,7 +135,7 @@ class MarkerPublication(BaseFileLock):
 
     def _create_marker(self, path: str, flags: int, opened: list[int]) -> int:
         if sys.platform == "win32":  # pragma: win32 cover
-            fd = create_exclusive_non_reparse_fd(path, opened)
+            fd = create_exclusive_non_reparse_fd(path, opened, self._open_mode() & ~_OTHERS_WRITE)
         else:  # pragma: win32 no cover
             fd = open_into(opened, path, flags, self._open_mode() & ~_OTHERS_WRITE)
         self._mark_descriptor_pending(fd)

@@ -20,6 +20,7 @@ if sys.platform == "win32":  # pragma: win32 cover
     from ._handles import (
         CREATE_OPTIONS,
         DELETE,
+        DESIRED_ACCESS,
         FILE_ATTRIBUTE_NORMAL,
         FILE_CREATE,
         FILE_OPEN,
@@ -34,6 +35,7 @@ if sys.platform == "win32":  # pragma: win32 cover
         STATUS_SUCCESS,
         SYNCHRONIZE,
         descriptor_for_non_reparse,
+        mode_descriptor,
         nt_create,
         status_error,
         try_set_delete_disposition,
@@ -152,12 +154,13 @@ if sys.platform == "win32":  # pragma: win32 cover
         # A read-handle oplock survives this open, so the caller still bounds the rename.
         return _open_existing_without_oplock_wait(path, DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE, os.O_RDONLY)
 
-    def create_exclusive_non_reparse_fd(path: str, opened: list[int]) -> int:
+    def create_exclusive_non_reparse_fd(path: str, opened: list[int], mode: int) -> int:
         """
         Create a marker without replacing an existing name.
 
         :param path: marker file name
         :param opened: empty list that receives the descriptor before an interrupt can strand it
+        :param mode: requested creation permissions
         :returns: descriptor for the new marker
         :raises FileExistsError: the name is already occupied
         """
@@ -171,6 +174,7 @@ if sys.platform == "win32":  # pragma: win32 cover
                 FILE_ATTRIBUTE_NORMAL,
                 FILE_SHARE_READ_WRITE,
                 FILE_CREATE,
+                descriptor=mode_descriptor(mode),
                 raw=raw,
             )
             if status == STATUS_OBJECT_NAME_COLLISION:
@@ -183,6 +187,31 @@ if sys.platform == "win32":  # pragma: win32 cover
             if raw.value and not opened:
                 _discard_created_marker(raw.value, path)
         return opened[0]
+
+    def create_exclusive_record_fd(path: str, mode: int) -> int:
+        """
+        Create a protocol record without replacing an existing name.
+
+        :param path: private record name
+        :param mode: requested creation permissions
+        :returns: read/write descriptor for the new record
+        :raises FileExistsError: the name is already occupied
+        """
+        # os.open cannot ask for a permission list, so a record other accounts must not write needs this route.
+        sys.audit("open", path, None, os.O_RDWR | os.O_CREAT | os.O_EXCL)
+        handle, status = nt_create(
+            path,
+            DESIRED_ACCESS,
+            FILE_ATTRIBUTE_NORMAL,
+            FILE_SHARE_READ_WRITE,
+            FILE_CREATE,
+            descriptor=mode_descriptor(mode),
+        )
+        if status == STATUS_OBJECT_NAME_COLLISION:
+            raise FileExistsError(EEXIST, os.strerror(EEXIST), path)
+        if status != STATUS_SUCCESS:
+            raise status_error(status, path)
+        return descriptor_for_non_reparse(handle, path, os.O_RDWR | os.O_BINARY)
 
     def _discard_created_marker(handle: int, path: str) -> None:
         # Keep a pin across close so DELETE targets the marker we created.
@@ -229,6 +258,7 @@ if sys.platform == "win32":  # pragma: win32 cover
     __all__ = [
         "cancelling_oplock_wait",
         "create_exclusive_non_reparse_fd",
+        "create_exclusive_record_fd",
         "open_for_delete_without_oplock_wait",
         "open_read_without_oplock_wait",
         "oplock_wait_cancelled",
