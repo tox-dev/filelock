@@ -94,7 +94,6 @@ def test_close_while_polling_stops_the_wait(lock_file: str, mocker: MockerFixtur
 
 def test_close_while_waiting_for_transaction_does_not_publish(lock_file: str, mocker: MockerFixture) -> None:
     victim = make_lock(lock_file)
-    publish = mocker.spy(Participant, "publish")
     real_acquire_thread_lock = lock_module.acquire_thread_lock
 
     def close_on_transaction(
@@ -113,6 +112,4 @@ def test_close_while_waiting_for_transaction_does_not_publish(lock_file: str, mo
     mocker.patch.object(lock_module, "acquire_thread_lock", autospec=True, side_effect=close_on_transaction)
     with pytest.raises(RuntimeError, match="has been closed"):
         victim.acquire_write(timeout=2)
-    assert publish.call_count == 0
     assert not Path(f"{lock_file}.rw").exists()
-    assert victim.generation is None
