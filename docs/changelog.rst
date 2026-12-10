@@ -6,6 +6,49 @@
 
 .. towncrier release notes start
 
+.. _release-4-4-2:
+
+********************
+ 4.4.2 (2026-12-10)
+********************
+
+.. _release-4-4-2-fixed:
+
+Fixed
+=====
+
+- A soft lock no longer names a holder for a marker with another hard link. The :class:`~filelock.Timeout` message and
+  ``pid`` of :class:`~filelock.SoftFileLock`, :class:`~filelock.MarkerSoftFileLock` and :class:`~filelock.SoftFileLease`
+  leave such a marker out, and :class:`~filelock.StrictSoftFileLock` describes it in ``lock_path_occupant`` without its
+  content and raises :class:`~filelock.SoftFileLockProtocolError` for it instead of waiting, as it does for a directory
+  at the lock path. Where hard links to other accounts' files are allowed, another account could link one of your files
+  to the lock path and have its second line quoted as the holder's host name (:pr:`1178`) by :user:`gaborbernat`.
+- Acquiring a closed or fork-invalidated :class:`~filelock.ReadWriteLock` leaves a missing parent directory absent. If a
+  file replaces the parent directory, acquisition still raises :exc:`sqlite3.ProgrammingError` for a closed lock or
+  :exc:`RuntimeError` for a fork-invalidated lock (:pr:`1186`) by :user:`arod19`, Gemini and :user:`gaborbernat`.
+- Where a soft lock's directory is not private to you, because another account owns it or its group or others can write
+  it, the :class:`~filelock.Timeout` message and :attr:`~filelock.StrictSoftFileLock.lock_path_occupant` no longer quote
+  the PID and host of a marker recorded on another host. They give the marker's path and say why it is not quoted.
+  Another account that can write the directory could rename one of your files to the lock path and have its second line
+  quoted as the holder's host name. A marker recorded on this host, a lock in a private directory, ``pid`` and Windows
+  are unchanged (:pr:`1188`) by :user:`gaborbernat`.
+
+.. _release-4-4-2-security:
+
+Security
+========
+
+- :class:`~filelock.SoftReadWriteLock` and :class:`~filelock.AsyncSoftReadWriteLock` refuse a directory renamed to
+  ``<path>.rw`` whose generation records the lock did not write. Under a parent without the sticky bit, another account
+  could rename one of the locking account's directories there, and the next acquire deleted all but 64 of its files with
+  20-digit names. Acquisition now raises :class:`~filelock.SoftFileLockProtocolError` before it creates or removes
+  anything there, and a lock in use stops removing records once the directory holding them is swapped for another
+  (:pr:`1180`) by :user:`gaborbernat`.
+- Soft locks recovering from a stale marker look at no more than 64 leftover recovery names beside it per poll, and
+  recover the rest over later polls. Another account that fills a shared lock directory with such names can no longer
+  make ``acquire(blocking=False)`` or a short ``timeout`` take seconds before raising :class:`~filelock.Timeout`
+  (:pr:`1179`) by :user:`gaborbernat`.
+
 .. _release-4-4-1:
 
 ********************

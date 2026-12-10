@@ -4,16 +4,19 @@ import shutil
 import sys
 import threading
 import time
+from contextlib import closing
 from errno import EWOULDBLOCK
 from importlib import import_module
 from multiprocessing import Event, Process, Value
 from textwrap import dedent
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, assert_type
 
 import pytest
 from capabilities import CAPABILITIES
 
 pytest.importorskip("sqlite3")
+import sqlite3
+
 from filelock import ReadWriteLock, Timeout
 from tests.capability_marks import NEEDS_AUDIT_EVENTS, SKIP_ON_UNRELIABLE_PROCESS_SYNC
 from tests.process_helpers import cleanup_processes
@@ -21,7 +24,6 @@ from tests.read_write_helpers import assert_read_write_lock_state, writer_gets_i
 from tests.sqlite.process_support import PROCESS_DEADLINE, acquire_lock
 
 if TYPE_CHECKING:
-    import sqlite3
     from multiprocessing.sharedctypes import Synchronized
     from multiprocessing.synchronize import Event as EventType
     from pathlib import Path
@@ -417,3 +419,30 @@ def test_read_write_locks_require_the_main_interpreter(
             assert main_db.is_file()
     finally:
         interpreters.destroy(child)
+
+
+def test_closed_read_write_lock_does_not_recreate_parent_directory(tmp_path: Path) -> None:
+    nested = tmp_path / "nested"
+    lock = ReadWriteLock(nested / "lock.db", is_singleton=False)
+    lock.close()
+    shutil.rmtree(nested)
+
+    with pytest.raises(sqlite3.ProgrammingError, match="Cannot operate on a closed database"):
+        lock.acquire_write()
+    assert not nested.exists()
+
+    nested.write_text("not a dir", encoding="utf-8")
+    with pytest.raises(sqlite3.ProgrammingError, match="Cannot operate on a closed database"):
+        lock.acquire_read()
+
+
+def test_acquire_proxy_keeps_lock_type(tmp_path: Path) -> None:
+    class CustomLock(ReadWriteLock):
+        pass
+
+    with closing(CustomLock(tmp_path / "data.lock")) as lock:
+        assert assert_type(CustomLock.get_lock(lock.lock_file), CustomLock) is lock
+        for acquire in (lock.acquire_read, lock.acquire_write):
+            proxy = acquire()
+            with proxy as held:
+                assert assert_type(proxy.lock, CustomLock) is assert_type(held, CustomLock) is lock

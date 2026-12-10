@@ -27,7 +27,7 @@ import threading
 import time
 from contextlib import contextmanager, suppress
 from functools import partial
-from typing import TYPE_CHECKING, ClassVar, Final
+from typing import TYPE_CHECKING, ClassVar, Final, TypeVar
 from weakref import WeakValueDictionary
 
 from filelock._async_lock import (
@@ -62,10 +62,14 @@ from ._sweep import Ledger
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
+    from typing import Self
 
 
 _ALL_INSTANCES: Final[WeakValueDictionary[int, SoftReadWriteLock]] = WeakValueDictionary()
 _ALL_INSTANCES_LOCK: threading.Lock = threading.Lock()
+
+
+_SoftLock = TypeVar("_SoftLock", bound="SoftReadWriteLock")
 
 
 class _SoftRWMeta(type):
@@ -75,7 +79,7 @@ class _SoftRWMeta(type):
 
     @override
     def __call__(  # ruff:ignore[too-many-arguments]  # forwards the public constructor's documented parameters
-        cls,
+        cls: type[_SoftLock],
         lock_file: str | os.PathLike[str],
         timeout: float = -1,
         *,
@@ -85,7 +89,7 @@ class _SoftRWMeta(type):
         stale_threshold: float | None = None,
         poll_interval: float = 0.25,
         on_compromise: Callable[[LeaseCompromise], None] | None = None,
-    ) -> SoftReadWriteLock:
+    ) -> _SoftLock:
         ensure_current_process()
         check_blocking(blocking)
         timeout = seconds("timeout", timeout)
@@ -121,11 +125,11 @@ class _SoftRWMeta(type):
                 msg = f"Singleton lock created with a different on_compromise callback for {lock_file!s}"
                 raise ValueError(msg)
             validate_intervals(heartbeat_interval, stale_threshold, poll_interval)
-            return instance
+            return cast("_SoftLock", instance)
 
     def _create_singleton(
-        cls, normalized: str, lock_file: str | os.PathLike[str], create: Callable[[], SoftReadWriteLock]
-    ) -> SoftReadWriteLock:
+        cls, normalized: str, lock_file: str | os.PathLike[str], create: Callable[[], _SoftLock]
+    ) -> _SoftLock:
         registry = cls._instances_under_construction
         if normalized in registry:
             msg = f"Singleton lock construction is already active for {lock_file!s}"
@@ -238,7 +242,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         timeout: float = -1,
         *,
         blocking: bool = True,
-    ) -> SoftReadWriteLock:
+    ) -> Self:
         """
         Return the singleton for *lock_file*.
 
@@ -274,7 +278,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         finally:
             self.release()
 
-    def acquire_read(self, timeout: float | None = None, *, blocking: bool | None = None) -> AcquireReturnProxy:
+    def acquire_read(self, timeout: float | None = None, *, blocking: bool | None = None) -> AcquireReturnProxy[Self]:
         """
         Acquire a shared read lock. Reentry adds one level.
 
@@ -298,7 +302,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         blocking: bool | None,
         holder: int | None = None,
         cancel_check: Callable[[], bool] | None = None,
-    ) -> AcquireReturnProxy:
+    ) -> AcquireReturnProxy[Self]:
         ensure_current_process()
         if self._creator_pid != os.getpid():  # pragma: forked child
             msg = f"SoftReadWriteLock on {self.lock_file} was invalidated by fork(); construct a new instance"
@@ -336,7 +340,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         *,
         blocking: bool,
         cancel_check: Callable[[], bool] | None,
-    ) -> AcquireReturnProxy:
+    ) -> AcquireReturnProxy[Self]:
         with self._locks.internal:
             if self._closed:
                 raise self._closed_error()
@@ -433,7 +437,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         finally:
             self.release()
 
-    def acquire_write(self, timeout: float | None = None, *, blocking: bool | None = None) -> AcquireReturnProxy:
+    def acquire_write(self, timeout: float | None = None, *, blocking: bool | None = None) -> AcquireReturnProxy[Self]:
         """
         Acquire a thread-owned write lock. Reentry adds one level.
 
