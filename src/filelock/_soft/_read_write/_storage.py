@@ -26,7 +26,7 @@ from math import isfinite
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
-from filelock._core import SoftFileLockProtocolError, override
+from filelock._core import SoftFileLockProtocolError, canonical, override
 from filelock._filesystem import (
     ensure_directory_exists,
     foreign_owner,
@@ -101,7 +101,7 @@ class RecordFiles(Protocol):
 class OsFiles(RecordFiles):
     def __init__(self, lock_file: str) -> None:
         self._lock_file = lock_file
-        self._lock_parent = Path(lock_file).parent
+        self._lock_parent = Path(canonical(lock_file)).parent
         self._prepared = False
 
     @override

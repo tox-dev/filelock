@@ -148,3 +148,25 @@ def test_lock_file_in_a_missing_directory_is_created(tmp_path: Path) -> None:
             assert (tmp_path / "nested" / "deeper").is_dir()
     finally:
         lock.close()
+
+
+def test_relative_lock_survives_chdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    origin = tmp_path / "origin"
+    other = tmp_path / "other"
+    (origin / "sub").mkdir(parents=True)
+    other.mkdir()
+    monkeypatch.chdir(origin)
+
+    lock = make_lock("sub/test.lock")
+    peer = make_lock(str(origin / "sub" / "test.lock"))
+    try:
+        lock.acquire_write(timeout=2)
+        monkeypatch.chdir(other)
+        lock.release()
+        with peer.write_lock(timeout=0, blocking=False):
+            pass
+        with lock.write_lock(timeout=2):
+            assert not (other / "sub").exists()
+    finally:
+        lock.close()
+        peer.close()
