@@ -6,6 +6,21 @@
 
 .. towncrier release notes start
 
+.. _release-4-5-1:
+
+********************
+ 4.5.1 (2026-12-11)
+********************
+
+.. _release-4-5-1-fixed:
+
+Fixed
+=====
+
+- After a working directory change, :class:`~filelock.SoftReadWriteLock` and :class:`~filelock.AsyncSoftReadWriteLock`
+  created with a relative path release and reacquire the lock in the original directory (:pr:`1196`) by :user:`arod19`,
+  Gemini and :user:`gaborbernat`.
+
 .. _release-4-5-0:
 
 ********************
