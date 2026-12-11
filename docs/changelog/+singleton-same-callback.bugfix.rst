@@ -1,0 +1,1 @@
+Accept repeated bound builtin and slot-wrapper callbacks (such as ``list.append``) on the same target in singleton lock checks, and use ``same_callback`` in ``SoftReadWriteLock`` so distinct equal callable instances are rejected.
