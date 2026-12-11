@@ -16,7 +16,6 @@ __lazy_modules__ = [
     f"{__spec__.parent}._fork",
 ]
 
-import logging
 import os
 import pathlib
 import sqlite3
@@ -33,8 +32,9 @@ from ._fork import CONNECTION_ESCROW, FORKED_DATABASES, GETPID, sqlite_transitio
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_LOGGER: Final[logging.Logger] = logging.getLogger("filelock")
 CANCEL_POLL_INTERVAL: Final[float] = 0.1
+# SQLite's busy timeout must fit in a signed C int.
+MAX_SQLITE_TIMEOUT_MS: Final[int] = 1_999_999_999
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -199,7 +199,7 @@ class DatabaseTransaction:
             self._raise_if_database_replaced(connection)
 
     def _raise_if_database_replaced(self, connection: ForkSafeConnection) -> None:
-        # SQLite opens Windows databases without delete sharing.
+        # On Windows an open handle on the database name, SQLite's or the one kept beside its link, denies deletes.
         if (identity := connection.database_identity) is None:  # pragma: win32 cover
             return
         try:  # pragma: win32 no cover
@@ -243,24 +243,19 @@ def timeout_for_sqlite(timeout: float, *, blocking: bool) -> int:
     if blocking is False:
         return 0
 
-    # SQLite's busy timeout must fit in a signed C int.
-    max_timeout_ms = 2_000_000_000 - 1
     if timeout == -1:
-        return max_timeout_ms
+        return MAX_SQLITE_TIMEOUT_MS
 
     if timeout < 0:
         msg = "timeout must be a non-negative number or -1"
         raise ValueError(msg)
 
-    timeout_ms = timeout * 1000
-    if timeout_ms > max_timeout_ms or timeout_ms < 0:
-        _LOGGER.warning("timeout %s is too large for SQLite, using %s ms instead", timeout, max_timeout_ms)
-        return max_timeout_ms
-    return int(timeout_ms)
+    return int(min(timeout * 1000, MAX_SQLITE_TIMEOUT_MS))
 
 
 __all__ = [
     "CANCEL_POLL_INTERVAL",
+    "MAX_SQLITE_TIMEOUT_MS",
     "DatabaseTransaction",
     "Operation",
     "timeout_for_sqlite",

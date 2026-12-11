@@ -101,7 +101,9 @@ class RecordFiles(Protocol):
 class OsFiles(RecordFiles):
     def __init__(self, lock_file: str) -> None:
         self._lock_file = lock_file
-        self._lock_parent = Path(canonical(lock_file)).parent
+        # The log and its parent must refer to the same directory after a chdir.
+        self.root = f"{canonical(lock_file)}.rw"
+        self._lock_parent = Path(self.root).parent
         self._prepared = False
 
     @override

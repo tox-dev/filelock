@@ -47,6 +47,8 @@ An attacker who controls any of these already has what filelock could give them:
 - Every process running under the holder's user ID; it can rewrite or remove any lock file.
 - The operating system, its locking primitives and the filesystem's semantics.
 - Directories above the lock's parent. On Windows, the lock directory itself must not be writable by untrusted users.
+- On Windows, every account that can change the lock directory's ACL or owner; it can grant itself write access at any
+  time.
 
 ## Untrusted inputs
 

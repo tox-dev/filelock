@@ -7,9 +7,9 @@ import threading
 import time
 from contextlib import closing
 from errno import EWOULDBLOCK
-from functools import partial
+from functools import partial, wraps
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, ParamSpec, Protocol
 
 if sys.platform == "win32":  # pragma: win32 cover
     import ctypes
@@ -19,7 +19,9 @@ pytest.importorskip("sqlite3")
 import sqlite3
 
 from filelock import ReadWriteLock, Timeout
+from filelock._sqlite._connection import ForkSafeConnection
 from tests.capability_marks import SKIP_ON_UNRELIABLE_PROCESS_SYNC
+from tests.read_write_helpers import assert_read_write_lock_state
 
 if sys.platform == "win32":  # pragma: win32 cover
     from filelock._filesystem import directory_is_private, make_private_directory
@@ -34,6 +36,7 @@ if TYPE_CHECKING:
 
 
 pytestmark: Final[pytest.MarkDecorator] = SKIP_ON_UNRELIABLE_PROCESS_SYNC
+_P = ParamSpec("_P")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows only")  # pragma: win32 cover
@@ -220,6 +223,30 @@ def test_windows_shared_directory_leaves_only_the_database_after_release(  # pra
 
 @pytest.mark.skipif(sys.platform != "win32", reason="a Windows directory is shared through its ACL")
 @pytest.mark.parametrize(
+    "remove",
+    [
+        pytest.param(Path.unlink, id="unlink"),
+        pytest.param(lambda path: path.rename(path.with_name("moved.db")), id="rename"),
+    ],
+)
+def test_windows_shared_directory_keeps_the_database_name_while_connected(  # pragma: win32 cover
+    everyone_writable_database: Path, remove: Callable[[Path], object]
+) -> None:
+    with closing(ReadWriteLock(everyone_writable_database, is_singleton=False)) as lock, lock.write_lock():
+        with pytest.raises(PermissionError, match="WinError 32"):
+            remove(everyone_writable_database)
+        assert_read_write_lock_state(str(everyone_writable_database), "write", available=False)
+
+    remove(everyone_writable_database)
+    assert (everyone_writable_database.exists(), _link_directories(everyone_writable_database)) == (False, [])
+
+
+def _link_directories(database: Path) -> list[Path]:  # pragma: win32 cover
+    return sorted(path for path in database.parent.iterdir() if path.name.startswith(".filelock-"))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a Windows directory is shared through its ACL")
+@pytest.mark.parametrize(
     "boundary", [pytest.param("os.link", id="link"), pytest.param("sqlite3.connect", id="connect")]
 )
 def test_windows_shared_directory_removes_the_link_after_a_failure(  # pragma: win32 cover
@@ -231,6 +258,51 @@ def test_windows_shared_directory_removes_the_link_after_a_failure(  # pragma: w
         ReadWriteLock(everyone_writable_database, is_singleton=False)
 
     assert list(everyone_writable_database.parent.iterdir()) == [everyone_writable_database]
+    everyone_writable_database.unlink()
+
+
+def _interrupt_before_hand_off(call: Callable[_P, None]) -> Callable[_P, None]:  # pragma: win32 cover
+    @wraps(call)
+    def interrupt(*_args: _P.args, **_kwargs: _P.kwargs) -> None:
+        raise KeyboardInterrupt
+
+    return interrupt
+
+
+def _interrupt_after_hand_off(call: Callable[_P, None]) -> Callable[_P, None]:  # pragma: win32 cover
+    @wraps(call)
+    def interrupt(*args: _P.args, **kwargs: _P.kwargs) -> None:
+        call(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    return interrupt
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a Windows directory is shared through its ACL")
+@pytest.mark.parametrize(
+    "interrupting",
+    [
+        pytest.param(_interrupt_before_hand_off, id="before-hand-off"),
+        pytest.param(_interrupt_after_hand_off, id="after-hand-off"),
+    ],
+)
+def test_windows_shared_directory_interrupted_connect_releases_the_database(  # pragma: win32 cover
+    everyone_writable_database: Path,
+    mocker: MockerFixture,
+    interrupting: _Interrupting,
+) -> None:
+    interrupt = interrupting(ForkSafeConnection.retain_link)
+    mocker.patch.object(ForkSafeConnection, "retain_link", autospec=True, side_effect=interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        ReadWriteLock(everyone_writable_database, is_singleton=False)
+
+    everyone_writable_database.unlink()
+    assert list(everyone_writable_database.parent.iterdir()) == []
+
+
+class _Interrupting(Protocol):
+    def __call__(self, call: Callable[_P, None], /) -> Callable[_P, None]: ...
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="a Windows directory is shared through its ACL")
@@ -284,10 +356,6 @@ def test_windows_shared_directory_sweeps_the_link_of_a_dead_holder(  # pragma: w
         pass
 
     assert (_link_directories(everyone_writable_database), everyone_writable_database.stat().st_nlink) == ([], 1)
-
-
-def _link_directories(database: Path) -> list[Path]:  # pragma: win32 cover
-    return sorted(path for path in database.parent.iterdir() if path.name.startswith(".filelock-"))
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="a Windows directory is shared through its ACL")

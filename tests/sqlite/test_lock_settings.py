@@ -3,6 +3,8 @@ from __future__ import annotations
 import math
 import os
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -44,11 +46,13 @@ def test_timeout_for_sqlite_negative_timeout_raises() -> None:
 
 
 def test_clamped_timeout_warns_once_per_acquire(lock_file: str, caplog: pytest.LogCaptureFixture) -> None:
-    with ReadWriteLock(lock_file).write_lock(timeout=3_000_000):
-        pass
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        executor.submit(threading.get_ident).result()
+        with ReadWriteLock(lock_file).write_lock(timeout=3_000_000):
+            pass
 
     assert [record.getMessage() for record in caplog.records] == [
-        "timeout 3000000.0 is too large for SQLite, using 1999999999 ms instead"
+        "timeout 3000000.0 is too large for SQLite, which supports at most 1999999999 ms per wait"
     ]
 
 

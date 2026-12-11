@@ -37,7 +37,7 @@ class AsyncSoftReadWriteLock(AsyncReadWriteBase[SoftReadWriteLock]):
 
     Release can raise :class:`~filelock.SoftFileLockProtocolError` if peers win every update until the stale threshold.
 
-    :param lock_file: lock path. The generation log lives under ``<lock_file>.rw``.
+    :param lock_file: lock path, resolved at construction. The generation log lives under ``<lock_file>.rw``.
     :param timeout: seconds to wait, or ``-1`` to wait indefinitely
     :param blocking: raise :class:`~filelock.Timeout` immediately on contention when false
     :param is_singleton: share the backend and its task holds across wrappers for this path

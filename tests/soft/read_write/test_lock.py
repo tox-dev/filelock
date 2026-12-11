@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import threading
 from contextlib import closing, nullcontext
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, assert_type
 
 import pytest
 
 from filelock import AsyncSoftReadWriteLock, SoftReadWriteLock
 
-from .lock_helpers import make_lock
+from .lock_helpers import make_lock, writer_gets_in
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -150,23 +150,26 @@ def test_lock_file_in_a_missing_directory_is_created(tmp_path: Path) -> None:
         lock.close()
 
 
-def test_relative_lock_survives_chdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    origin = tmp_path / "origin"
-    other = tmp_path / "other"
-    (origin / "sub").mkdir(parents=True)
-    other.mkdir()
-    monkeypatch.chdir(origin)
+def test_acquire_proxy_keeps_lock_type(tmp_path: Path) -> None:
+    class CustomLock(SoftReadWriteLock):
+        pass
 
-    lock = make_lock("sub/test.lock")
-    peer = make_lock(str(origin / "sub" / "test.lock"))
-    try:
-        lock.acquire_write(timeout=2)
-        monkeypatch.chdir(other)
-        lock.release()
-        with peer.write_lock(timeout=0, blocking=False):
-            pass
-        with lock.write_lock(timeout=2):
-            assert not (other / "sub").exists()
-    finally:
-        lock.close()
-        peer.close()
+    with closing(CustomLock(tmp_path / "data.lock")) as lock:
+        assert assert_type(CustomLock.get_lock(lock.lock_file), CustomLock) is lock
+        for acquire in (lock.acquire_read, lock.acquire_write):
+            proxy = acquire()
+            with proxy as held:
+                assert assert_type(proxy.lock, CustomLock) is assert_type(held, CustomLock) is lock
+
+
+def test_relative_lock_survives_chdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    path = str(tmp_path / "sub" / "test.lock")
+    with closing(make_lock("sub/test.lock")) as lock:
+        with lock.write_lock(blocking=False):
+            monkeypatch.chdir(other)
+        assert writer_gets_in(path)
+        with lock.read_lock(blocking=False):
+            assert not writer_gets_in(path)

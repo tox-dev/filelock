@@ -42,8 +42,10 @@ Two more constraints worth designing around:
 - **All contenders must agree on the path.** A lock is a rendezvous on one pathname. Resolve symlinks and relative
   paths the same way everywhere, or two processes will politely lock different files. Bind-mounted containers make this
   easy to get wrong: the same file, two paths, no exclusion.
-  filelock resolves a relative path when an acquisition starts and keeps that path until the hold ends. Do not rename
-  the lock's directory while a lock in it is held or waited on: a waiter then fails with :class:`FileNotFoundError`.
+  :class:`~filelock.SoftReadWriteLock` and :class:`~filelock.AsyncSoftReadWriteLock` resolve a relative path when
+  you construct the lock. :class:`~filelock.FileLock` resolves it when acquisition starts and keeps it until release.
+  Renaming the directory while a :class:`~filelock.FileLock` waits there raises :class:`FileNotFoundError` in the
+  waiter.
 - **Create the resource's directory when using a separate lock tree.** filelock creates the lock file's parent
   directories automatically, but it does not create directories for the resource being protected.
 
@@ -434,8 +436,8 @@ Parameters are frozen when the singleton is first created. Requesting the same p
 
 Equivalent relative and absolute paths can return the same singleton. If its original spelling resolves to a different
 file after a directory change, an unheld shared singleton raises ``RuntimeError`` rather than locking that other file.
-Construct a new lock from the absolute path after changing directories. A singleton used with only one spelling still
-resolves its relative path when acquisition starts.
+Construct a new lock from the absolute path after changing directories. A :class:`~filelock.FileLock` singleton used
+with only one spelling still resolves its relative path when acquisition starts.
 
 *****************************************
  Use shared read / exclusive write locks
@@ -479,12 +481,16 @@ can then delete a journal or WAL in the replacement directory. With a nonempty d
 into that database and unlink the file named by the journal.
 
 On Windows the lock makes the same choice from the directory's access control list (ACL). It connects by the database
-name only when the directory's owner and every entry that allows adding files, adding subdirectories or deleting entries
-name the locking account, ``SYSTEM`` or ``Administrators``. Otherwise it links the database into a directory created
-with an ACL that grants only those accounts, and SQLite opens the link. The filesystem must support hard links, or the
-lock raises :class:`OSError`. Where it does not, as on FAT or some network shares, keep the database in a directory
-other accounts cannot create files in. The per-user temporary directory and ``%LOCALAPPDATA%`` qualify,
-``C:\Windows\Temp`` and ``C:\Users\Public`` do not.
+name only when the directory's owner and every entry that allows adding files, adding subdirectories, deleting entries,
+or changing the ACL or owner name the locking account, ``SYSTEM`` or ``Administrators``. Otherwise it links the
+database into a directory created with an ACL that grants only those accounts, and SQLite opens the link. The filesystem
+must support hard links, or the lock raises :class:`OSError`. Where it does not, as on FAT or some network shares, keep
+the database in a directory other accounts cannot create files in. The per-user temporary directory and
+``%LOCALAPPDATA%`` qualify, ``C:\Windows\Temp`` and ``C:\Users\Public`` do not.
+
+The lock reads the ACL only when it opens, so it trusts every account that could change the ACL or owner (``WRITE_DAC``
+or ``WRITE_OWNER``) before then: such an account can add files and then remove its own entry. Grant those rights only to
+trusted accounts.
 
 .. code-block:: python
 
@@ -597,7 +603,8 @@ fork. A reader can enter between those attempts.
 Leave the database file in place while any process may hold the lock. The lock lives on the file, not on its name, so
 after an unlink or a replace the next opener creates a fresh file and acquires at once while the old holder keeps its
 lock on the orphan. On POSIX an acquisition that sees the path replaced while it waited raises :class:`OSError` instead
-of taking a lock no later opener can see.
+of taking a lock no later opener can see. On Windows, deleting or renaming the database while a lock is held or being
+acquired raises :class:`PermissionError`.
 
 On POSIX, create :class:`~filelock.ReadWriteLock` and :class:`~filelock.AsyncReadWriteLock` in the main interpreter.
 Closing a database file descriptor in a subinterpreter can release another interpreter's SQLite lock. Construction in

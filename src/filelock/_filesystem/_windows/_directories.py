@@ -185,9 +185,14 @@ if sys.platform == "win32":  # pragma: win32 cover
         offset = 8
         for _ in range(count):
             ace_type, _flags, ace_size, mask = struct.unpack("<BBHI", ctypes.string_at(dacl + offset, 8))
-            # Write access includes creating names, deleting children and changing the ACL or owner.
-            if ace_type in {0, 9} and mask & (0x2 | 0x4 | 0x40 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000):
-                writers.add(_sid_at(dacl + offset + 8))
+            # Write access includes creating names, deleting children and changing the ACL or owner. Windows honors
+            # object and compound entries on files too, and only allowed and allowed-callback entries keep the SID
+            # right after the mask, so the other allowing entries, and types newer than the last one Windows defines
+            # (0x15), count as a writer nobody trusts. Deny, audit, alarm, label and attribute entries grant nothing.
+            if (ace_type in {0, 4, 5, 9, 11} or ace_type not in range(0x16)) and mask & (
+                0x2 | 0x4 | 0x40 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000
+            ):
+                writers.add(_sid_at(dacl + offset + 8) if ace_type in {0, 9} else b"")
             offset += ace_size
         return writers
 

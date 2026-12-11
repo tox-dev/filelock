@@ -62,29 +62,38 @@ _ConnectionParameter: TypeAlias = (
 def connect(database: str, *, factory: type[ForkSafeConnection], timeout: float) -> ForkSafeConnection:
     FORKED_DATABASES.note_sqlite_use()
     if sys.platform == "win32":  # pragma: win32 cover
-        fd = _open_lock_database(database)
+        # Recorded before any hand-off, so the finally closes it unless the connection has taken it.
+        unowned: Final[list[int]] = [fd := _open_lock_database(database)]
         link: LinkDirectory | None = None
+        connection: ForkSafeConnection | None = None
         try:
             _raise_if_unsupported_sqlite_format(fd, database)
-            target = database
             try:
                 with ExitStack() as pin:
                     if not directory_is_private(os.fspath(pathlib.Path(database).parent)) or _side_file_exists(
                         database
                     ):
                         link = link_beside_on_windows(database, identity_of_fd(fd), pin)
-                        target = os.fspath(link.database)
                     connection = sqlite3.connect(
-                        target, check_same_thread=False, factory=factory, cached_statements=0, timeout=timeout
+                        database if link is None else os.fspath(link.database),
+                        check_same_thread=False,
+                        factory=factory,
+                        cached_statements=0,
+                        timeout=timeout,
                     )
+                # NTFS checks delete sharing per name: with only SQLite's handle on the link, the database name could be
+                # deleted and the next opener would lock a fresh file.
+                connection.retain_link(link, unowned if link is not None else [])
             except BaseException:
+                if connection is not None:
+                    connection.close()
                 if link is not None:
                     remove_link_directory(link)
                 raise
-            connection.retain_link(link)
             return connection
         finally:
-            os.close(fd)
+            for descriptor in unowned:
+                os.close(descriptor)
     return _connect_through_descriptor(  # pragma: win32 no cover
         database, factory=factory, timeout=timeout, owner=os.geteuid()
     )
@@ -203,6 +212,7 @@ class ForkSafeConnection(sqlite3.Connection):
     _database_directory: LinkDirectory | None
     database_identity: DatabaseIdentity | None = None
     _probe: _Probe | None = None
+    _name_fd: int | None = None
 
     @override
     def __new__(
@@ -230,6 +240,11 @@ class ForkSafeConnection(sqlite3.Connection):
                 return
             sqlite3.Connection.close(self)
             try:
+                if (name_fd := self._name_fd) is not None:  # pragma: win32 cover
+                    # Closed before the link goes: a filesystem checking delete sharing per file would refuse it.
+                    self._name_fd = None
+                    with suppress(OSError):
+                        os.close(name_fd)
                 if (directory := self._database_directory) is not None:  # pragma: needs posix-hard-link
                     self._database_directory = None
                     remove_link_directory(directory)
@@ -241,8 +256,10 @@ class ForkSafeConnection(sqlite3.Connection):
                 self._decrement_escrow = None
                 decrement(self)
 
-    def retain_link(self, directory: LinkDirectory | None) -> None:  # pragma: win32 cover
+    def retain_link(self, directory: LinkDirectory | None, name_fds: list[int]) -> None:  # pragma: win32 cover
         self._database_directory = directory
+        # Popped before the store: an interrupt between them leaks the descriptor instead of closing it twice.
+        self._name_fd = name_fds.pop() if name_fds else None
 
     def retain_until_close(self, directory: LinkDirectory | None, probe: _Probe) -> None:  # pragma: win32 no cover
         self._database_directory = directory
