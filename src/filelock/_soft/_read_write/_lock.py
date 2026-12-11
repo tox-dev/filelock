@@ -164,7 +164,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
     host suspension on macOS and platforms with ``CLOCK_BOOTTIME``. Owner-only permissions protect records from
     other accounts. Privileged users and tenants sharing a UID can modify records.
 
-    :param lock_file: lock path. The protocol directory is ``<lock_file>.rw``.
+    :param lock_file: lock path, resolved at construction. The protocol directory is ``<lock_file>.rw``.
     :param timeout: maximum wait in seconds, or ``-1`` to wait indefinitely
     :param blocking: if ``False``, raise :class:`~filelock.Timeout` immediately on contention
     :param is_singleton: if ``True``, reuse existing instances for the same canonical path
@@ -216,15 +216,13 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         self.stale_threshold = stale_threshold
         self.poll_interval: float = poll_interval
 
-        # A later chdir must not redirect the hold.
-        root = f"{canonical(self.lock_file)}.rw"
         files = OsFiles(self.lock_file)
         self._new_participant: Final = partial(
             Participant,
             files,
-            root,
+            files.root,
             ledger=Ledger(time.monotonic),
-            log=GenerationLog(files, self.lock_file, root),
+            log=GenerationLog(files, self.lock_file, files.root),
         )
         self._losses = Losses(callback=on_compromise)
         self._locks = Locks(internal=threading.Lock(), transaction=threading.Lock())

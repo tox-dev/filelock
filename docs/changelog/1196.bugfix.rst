@@ -1,0 +1,2 @@
+After a working directory change, :class:`~filelock.SoftReadWriteLock` and :class:`~filelock.AsyncSoftReadWriteLock`
+created with a relative path release and reacquire the lock in the original directory.

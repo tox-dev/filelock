@@ -42,8 +42,10 @@ Two more constraints worth designing around:
 - **All contenders must agree on the path.** A lock is a rendezvous on one pathname. Resolve symlinks and relative
   paths the same way everywhere, or two processes will politely lock different files. Bind-mounted containers make this
   easy to get wrong: the same file, two paths, no exclusion.
-  filelock resolves a relative path when an acquisition starts and keeps that path until the hold ends. Do not rename
-  the lock's directory while a lock in it is held or waited on: a waiter then fails with :class:`FileNotFoundError`.
+  :class:`~filelock.SoftReadWriteLock` and :class:`~filelock.AsyncSoftReadWriteLock` resolve a relative path when
+  you construct the lock. :class:`~filelock.FileLock` resolves it when acquisition starts and keeps it until release.
+  Renaming the directory while a :class:`~filelock.FileLock` waits there raises :class:`FileNotFoundError` in the
+  waiter.
 - **Create the resource's directory when using a separate lock tree.** filelock creates the lock file's parent
   directories automatically, but it does not create directories for the resource being protected.
 
@@ -434,8 +436,8 @@ Parameters are frozen when the singleton is first created. Requesting the same p
 
 Equivalent relative and absolute paths can return the same singleton. If its original spelling resolves to a different
 file after a directory change, an unheld shared singleton raises ``RuntimeError`` rather than locking that other file.
-Construct a new lock from the absolute path after changing directories. A singleton used with only one spelling still
-resolves its relative path when acquisition starts.
+Construct a new lock from the absolute path after changing directories. A :class:`~filelock.FileLock` singleton used
+with only one spelling still resolves its relative path when acquisition starts.
 
 *****************************************
  Use shared read / exclusive write locks

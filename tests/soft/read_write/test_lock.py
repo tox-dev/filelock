@@ -8,7 +8,7 @@ import pytest
 
 from filelock import AsyncSoftReadWriteLock, SoftReadWriteLock
 
-from .lock_helpers import make_lock
+from .lock_helpers import make_lock, writer_gets_in
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -160,3 +160,16 @@ def test_acquire_proxy_keeps_lock_type(tmp_path: Path) -> None:
             proxy = acquire()
             with proxy as held:
                 assert assert_type(proxy.lock, CustomLock) is assert_type(held, CustomLock) is lock
+
+
+def test_relative_lock_survives_chdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    path = str(tmp_path / "sub" / "test.lock")
+    with closing(make_lock("sub/test.lock")) as lock:
+        with lock.write_lock(blocking=False):
+            monkeypatch.chdir(other)
+        assert writer_gets_in(path)
+        with lock.read_lock(blocking=False):
+            assert not writer_gets_in(path)
