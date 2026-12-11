@@ -23,24 +23,22 @@ class MarkerSoftFileLock(SoftFileLock):
 
     @property
     def owner(self) -> OwnerRecord | None:
-        """The protocol 2 owner record, or ``None`` for a missing, malformed or legacy marker."""
+        """The protocol 2 owner record, or ``None`` for a missing, malformed, legacy or hard-linked marker."""
         return self._read_owner()
 
     def _read_owner(self) -> OwnerRecord | None:
         with suppress(OSError, ValueError):
-            return parse_marker(read_lock_file(self._lock_path)[0])
+            content, marker = read_lock_file(self._lock_path)
+            # Another account may have linked one of the caller's files here, so it records no holder.
+            if marker.st_nlink <= 1:
+                return parse_marker(content)
         return None
 
     @property
     @override
     def pid(self) -> int | None:
         """The PID in the owner record, or ``None`` if the marker is missing, unreadable or has another hard link."""
-        with suppress(OSError, ValueError):
-            content, marker = read_lock_file(self._lock_path)
-            # Another account may have linked one of the caller's files here, so it records no holder.
-            if marker.st_nlink <= 1 and (owner := parse_marker(content)) is not None:
-                return owner.pid
-        return None
+        return None if (owner := self._read_owner()) is None else owner.pid
 
     @property
     @override

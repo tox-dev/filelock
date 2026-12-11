@@ -53,7 +53,23 @@ def test_pid_of_a_hard_linked_marker(
 ) -> None:
     (private := tmp_path / "private.dat").write_text(record, encoding="ascii")
     lock_path.hardlink_to(private)
-    assert lock_type(lock_path).pid is None
+    lock = lock_type(lock_path)
+    assert lock.pid is None
+    if isinstance(lock, MarkerSoftFileLock):
+        assert lock.owner is None
+
+
+@pytest.mark.requires_hard_links  # pragma: needs hard-link
+@pytest.mark.parametrize(
+    "lock_type", [pytest.param(SoftFileLock, id="soft"), pytest.param(MarkerSoftFileLock, id="marker")]
+)
+def test_is_lock_held_by_us_of_a_hard_linked_marker(
+    tmp_path: Path, lock_path: Path, lock_type: type[SoftFileLock]
+) -> None:
+    other = tmp_path / "other.lock"
+    with lock_type(other):
+        lock_path.hardlink_to(other)
+        assert lock_type(lock_path).is_lock_held_by_us is False
 
 
 @pytest.mark.parametrize(
@@ -74,7 +90,12 @@ def test_pid_with_a_reported_link_count_of_zero(
         return os.stat_result((*real_fstat(fd)[:3], 0, *real_fstat(fd)[4:]))
 
     mocker.patch("os.fstat", autospec=True, side_effect=no_links)
-    assert lock_type(lock_path).pid == os.getpid()
+    lock = lock_type(lock_path)
+    assert lock.pid == os.getpid()
+    assert lock.is_lock_held_by_us is True
+    if isinstance(lock, MarkerSoftFileLock):
+        assert lock.owner is not None
+        assert lock.owner.pid == os.getpid()
 
 
 def test_pid_while_locked(lock_path: Path) -> None:
