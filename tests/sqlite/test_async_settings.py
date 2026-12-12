@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Final, Literal
 
 import pytest
@@ -24,6 +25,20 @@ if TYPE_CHECKING:
 
 
 pytestmark: Final[pytest.MarkDecorator] = pytest.mark.usefixtures("clear_sqlite_singletons")
+
+
+@pytest.mark.asyncio
+async def test_falsy_executor_is_used(lock_file: str) -> None:
+    class EmptyPool(ThreadPoolExecutor):
+        def __bool__(self) -> bool:
+            return False
+
+    with EmptyPool(max_workers=1) as executor:
+        lock = AsyncReadWriteLock(lock_file, executor=executor)
+        try:
+            assert lock.executor is executor
+        finally:
+            await lock.close()
 
 
 @pytest.mark.asyncio

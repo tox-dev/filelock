@@ -56,7 +56,7 @@ class AsyncReadWriteLock(AsyncReadWriteBase[ReadWriteLock]):
         self._fork_invalidated = False
         with fork_transition():
             self._bind(ReadWriteLock(lock_file, timeout, blocking=blocking, is_singleton=is_singleton), loop, executor)
-            self._executor = executor or ThreadPoolExecutor(max_workers=1)
+            self._executor = ThreadPoolExecutor(max_workers=1) if executor is None else executor
             # The child reset needs a fully initialized executor.
             register_fork_object(self)
             if os.getpid() != self._creator_pid:  # pragma: forked child
