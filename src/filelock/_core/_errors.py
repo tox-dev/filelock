@@ -50,6 +50,11 @@ class Timeout(TimeoutError):  # ruff:ignore[error-suffix-on-exception-name]  # p
         """The path of the file lock."""
         return self._lock_file
 
+    @property
+    def holder(self) -> str | None:
+        """The recorded holder description, if one was available when the lock timed out."""
+        return self._holder
+
 
 class ReleasePendingError(TimeoutError):
     """

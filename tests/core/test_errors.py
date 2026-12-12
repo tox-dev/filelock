@@ -32,6 +32,11 @@ def test_timeout_names_a_holder_it_cannot_probe() -> None:
     )
 
 
+@pytest.mark.parametrize("holder", [None, "pid 7 on build-host"])
+def test_timeout_exposes_holder_description(holder: str | None) -> None:
+    assert Timeout("/path/to/lock", holder).holder == holder
+
+
 def test_timeout_subclass_taking_only_the_lock_file_pickles() -> None:
     restored: Final[Timeout | SoftFileLockProtocolError] = _pickle_round_trip(
         _LockFileOnlyTimeout("/path/to/lock"), protocol=pickle.DEFAULT_PROTOCOL
