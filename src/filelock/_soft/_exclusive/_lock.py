@@ -30,19 +30,20 @@ class SoftFileLock(MarkerRecovery):
     def pid(self) -> int | None:
         """The PID recorded in the marker, or ``None`` if it is missing, unreadable or has another hard link."""
         with suppress(OSError, ValueError):
-            content, marker = read_lock_file(self._lock_path)
-            # Another account may have linked one of the caller's files here, so it records no holder.
-            if marker.st_nlink <= 1 and (holder := parse_lock_holder(content)) is not None:
+            if (holder := parse_lock_holder(self._holder_content())) is not None:
                 return holder[0]
         return None
+
+    def _holder_content(self) -> str | None:
+        content, marker = read_lock_file(self._lock_path)
+        # Another account may have linked one of the caller's files here. Some filesystems report zero links.
+        return content if marker.st_nlink <= 1 else None
 
     @property
     def is_lock_held_by_us(self) -> bool:
         """Whether the marker identifies this process by PID, host and recorded start time."""
         with suppress(OSError, ValueError):
-            content, marker = read_lock_file(self._lock_path)
-            # Another account may have linked one of the caller's files here, so it records no holder.
-            if marker.st_nlink <= 1 and (holder := parse_lock_holder(content)) is not None:
+            if (holder := parse_lock_holder(self._holder_content())) is not None:
                 return owner_is_current_process(*holder)
         return False
 

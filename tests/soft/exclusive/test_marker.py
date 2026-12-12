@@ -29,6 +29,14 @@ if TYPE_CHECKING:
 _PROCESS_DEADLINE: Final[int] = 30
 
 
+@pytest.mark.requires_hard_links  # pragma: needs hard-link
+def test_hard_linked_marker_has_no_owner(tmp_path: Path, lock_path: Path) -> None:
+    with MarkerSoftFileLock(lock_path) as lock:
+        assert lock.owner is not None
+        (tmp_path / "other.lock").hardlink_to(lock_path)
+        assert lock.owner is None
+
+
 def test_held_lease_records_the_process_start_token(tmp_path: Path) -> None:
     with SoftFileLease(str(tmp_path / "a.lock"), lease_duration=5) as lease:
         assert lease.owner is not None
