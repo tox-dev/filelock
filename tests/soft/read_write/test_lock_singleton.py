@@ -3,6 +3,7 @@ from __future__ import annotations
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 import pytest
@@ -226,3 +227,15 @@ def test_singleton_rejects_a_different_on_compromise(lock_file: str) -> None:
             SoftReadWriteLock(lock_file, on_compromise=seen.remove)
     finally:
         first.close()
+
+
+def test_singleton_rejects_distinct_equal_on_compromise(lock_file: str) -> None:
+    @dataclass(frozen=True, slots=True, kw_only=True)
+    class _EqualCallback:
+        def __call__(self, _compromise: LeaseCompromise) -> None: ...
+
+    with (
+        closing(SoftReadWriteLock(lock_file, on_compromise=_EqualCallback())),
+        pytest.raises(ValueError, match="different on_compromise"),
+    ):
+        SoftReadWriteLock(lock_file, on_compromise=_EqualCallback())

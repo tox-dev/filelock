@@ -215,6 +215,8 @@ class _EqualHook:
         pytest.param(_noop_on_acquired, _failing_on_acquired, id="function"),
         pytest.param(_EqualHook(), _EqualHook(), id="equal-object"),
         pytest.param(_EqualHook().on_acquired, _EqualHook().on_acquired, id="method-of-equal-object"),
+        pytest.param([].append, [].append, id="builtin-method-of-equal-list"),
+        pytest.param([].append.__call__, [].append.__call__, id="wrapper-of-equal-object"),
     ],
 )
 def test_singleton_rejects_different_on_acquired(
@@ -229,14 +231,21 @@ def test_singleton_rejects_different_on_acquired(
         first.release(force=True)
 
 
-def test_singleton_shares_same_bound_method(tmp_path: Path) -> None:
-    hook = _EqualHook()
+@pytest.mark.parametrize(
+    "hook",
+    [pytest.param(_EqualHook(), id="method"), pytest.param([].append, id="method-wrapper")],
+)
+def test_singleton_shares_same_bound_method(tmp_path: Path, hook: Callable[[int], None]) -> None:
     path = str(tmp_path / "a")
-    first = FileLock(path, is_singleton=True, on_acquired=hook.on_acquired)
-    try:
-        assert FileLock(path, is_singleton=True, on_acquired=hook.on_acquired) is first
-    finally:
-        first.release(force=True)
+    first = FileLock(path, is_singleton=True, on_acquired=hook.__call__)
+    assert FileLock(path, is_singleton=True, on_acquired=hook.__call__) is first
+
+
+def test_singleton_shares_same_builtin_method(tmp_path: Path) -> None:
+    seen: list[int] = []
+    path = str(tmp_path / "a")
+    first = FileLock(path, is_singleton=True, on_acquired=seen.append)
+    assert FileLock(path, is_singleton=True, on_acquired=seen.append) is first
 
 
 @pytest.mark.parametrize("force", [False, True])
