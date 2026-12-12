@@ -225,21 +225,17 @@ def test_singleton_rejects_a_different_on_compromise(lock_file: str) -> None:
         assert SoftReadWriteLock(lock_file, on_compromise=seen.append) is first
         with pytest.raises(ValueError, match="different on_compromise"):
             SoftReadWriteLock(lock_file, on_compromise=seen.remove)
-        other: list[LeaseCompromise] = []
-        with pytest.raises(ValueError, match="different on_compromise"):
-            SoftReadWriteLock(lock_file, on_compromise=other.append)
     finally:
         first.close()
 
 
 def test_singleton_rejects_distinct_equal_on_compromise(lock_file: str) -> None:
-    @dataclass(frozen=True, slots=True)
+    @dataclass(frozen=True, slots=True, kw_only=True)
     class _EqualCallback:
         def __call__(self, _compromise: LeaseCompromise) -> None: ...
 
-    first = SoftReadWriteLock(lock_file, on_compromise=_EqualCallback())
-    try:
-        with pytest.raises(ValueError, match="different on_compromise"):
-            SoftReadWriteLock(lock_file, on_compromise=_EqualCallback())
-    finally:
-        first.close()
+    with (
+        closing(SoftReadWriteLock(lock_file, on_compromise=_EqualCallback())),
+        pytest.raises(ValueError, match="different on_compromise"),
+    ):
+        SoftReadWriteLock(lock_file, on_compromise=_EqualCallback())

@@ -122,7 +122,10 @@ class _SoftRWMeta(type):
                     f" cannot be changed to timeout={timeout}, blocking={blocking}"
                 )
                 raise ValueError(msg)
-            if on_compromise is not None and not same_callback(on_compromise, instance._losses.callback):  # ruff: ignore[private-member-access]  # the metaclass owns the singleton it compares
+            if on_compromise is not None and not same_callback(
+                on_compromise,
+                instance._losses.callback,  # ruff: ignore[private-member-access]  # metaclass owns this instance
+            ):
                 msg = f"Singleton lock created with a different on_compromise callback for {lock_file!s}"
                 raise ValueError(msg)
             validate_intervals(heartbeat_interval, stale_threshold, poll_interval)

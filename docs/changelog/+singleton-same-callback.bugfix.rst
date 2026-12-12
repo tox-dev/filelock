@@ -1,1 +1,3 @@
-Accept repeated bound builtin and slot-wrapper callbacks (such as ``list.append``) on the same target in singleton lock checks, and use ``same_callback`` in ``SoftReadWriteLock`` so distinct equal callable instances are rejected.
+Singleton locks and :class:`~filelock.SoftFileLease` now accept repeated uses of a built-in method such as
+``records.append`` on the same object. :class:`~filelock.SoftReadWriteLock` rejects distinct callable
+instances passed as ``on_compromise`` even if they compare equal.

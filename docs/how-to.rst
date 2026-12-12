@@ -434,6 +434,10 @@ Parameters are frozen when the singleton is first created. Requesting the same p
     lock1 = FileLock("other.lock", is_singleton=True, timeout=10)  # freezes timeout=10
     lock2 = FileLock("other.lock", is_singleton=True, timeout=5)  # ValueError!
 
+For ``on_acquired`` and ``on_compromise``, pass the same callback each time. You can pass ``records.append`` again
+as long as ``records`` is the same list. Two distinct callable instances count as different callbacks even if they
+compare equal.
+
 Equivalent relative and absolute paths can return the same singleton. If its original spelling resolves to a different
 file after a directory change, an unheld shared singleton raises ``RuntimeError`` rather than locking that other file.
 Construct a new lock from the absolute path after changing directories. A :class:`~filelock.FileLock` singleton used
