@@ -1,2 +1,0 @@
-If a thread pool worker fails to initialize, :class:`~filelock.AsyncFileLock` and :class:`~filelock.AsyncSoftFileLock`
-now raise ``BrokenThreadPool`` instead of hanging.

@@ -6,6 +6,25 @@
 
 .. towncrier release notes start
 
+.. _release-4-5-2:
+
+********************
+ 4.5.2 (2026-12-12)
+********************
+
+.. _release-4-5-2-fixed:
+
+Fixed
+=====
+
+- When a soft lock marker has another hard link, ``is_lock_held_by_us`` returns ``False`` and ``owner`` returns ``None``
+  on locks that expose it, including ``SoftFileLease`` (:pr:`1197`) by :user:`arod19`, Gemini and :user:`gaborbernat`.
+- If a thread pool worker fails to initialize, :class:`~filelock.AsyncFileLock` and :class:`~filelock.AsyncSoftFileLock`
+  now raise ``BrokenThreadPool`` instead of hanging (:pr:`1200`) by :user:`xroneyaa` and :user:`gaborbernat`.
+- Singleton locks and :class:`~filelock.SoftFileLease` now accept repeated uses of a built-in method such as
+  ``records.append`` on the same object. :class:`~filelock.SoftReadWriteLock` rejects distinct callable instances passed
+  as ``on_compromise`` even if they compare equal (:pr:`1198`) by :user:`arod19`, Gemini and :user:`gaborbernat`.
+
 .. _release-4-5-1:
 
 ********************
