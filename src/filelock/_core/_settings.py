@@ -205,6 +205,9 @@ def resolve_on_acquired(
     if not supported:
         msg = f"on_acquired is not supported by {cls_name}: only native locks expose the lock descriptor"
         raise ValueError(msg)
+    if not callable(on_acquired):
+        msg = f"on_acquired must be callable, not {type(on_acquired).__name__}"
+        raise TypeError(msg)
     return on_acquired
 
 

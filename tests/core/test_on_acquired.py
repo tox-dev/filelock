@@ -32,6 +32,15 @@ def test_on_acquired_property_reflects_argument(tmp_path: Path) -> None:
     assert FileLock(str(tmp_path / "a"), on_acquired=_noop_on_acquired).on_acquired is _noop_on_acquired
 
 
+def test_on_acquired_rejects_non_callable(tmp_path: Path) -> None:
+    lock_file = tmp_path / "example.lock"
+
+    with pytest.raises(TypeError, match="on_acquired must be callable"):
+        FileLock(lock_file, on_acquired="not callable")  # ty: ignore[invalid-argument-type]  # validate at runtime
+
+    assert not lock_file.exists()
+
+
 def _noop_on_acquired(_fd: int) -> None:
     pass
 
