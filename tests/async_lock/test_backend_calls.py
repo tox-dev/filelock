@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import BrokenExecutor, ThreadPoolExecutor
 from errno import ENOSYS
 from typing import TYPE_CHECKING
 
@@ -46,6 +47,27 @@ async def test_executor_can_be_reassigned(tmp_path: Path) -> None:
             assert lock.is_locked
     lock.executor = None
     assert lock.executor is None
+
+
+@pytest.mark.parametrize("lock_type", [AsyncFileLock, AsyncSoftFileLock])
+@pytest.mark.asyncio
+async def test_executor_initializer_failure_reaches_the_caller(
+    tmp_path: Path, lock_type: type[BaseAsyncFileLock]
+) -> None:
+    def fail_initializer() -> None:
+        msg = "worker initialization failed"
+        raise RuntimeError(msg)
+
+    with ThreadPoolExecutor(max_workers=1, initializer=fail_initializer) as executor:
+        lock = lock_type(tmp_path / "a", executor=executor)
+        async with asyncio.timeout(5):
+            with pytest.raises(BrokenExecutor):
+                await lock.acquire()
+        assert (lock.is_locked, lock.lock_counter) == (False, 0)
+
+    lock.executor = None
+    async with lock:
+        assert lock.is_locked
 
 
 @pytest.mark.asyncio

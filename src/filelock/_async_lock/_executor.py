@@ -108,11 +108,11 @@ def run_in_executor(
 
     def settle(call: asyncio.Future[BackendOutcome[_T]]) -> None:
         try:
-            result = call.result()
+            error = call.exception()
         except asyncio.CancelledError:
             # Executor shutdown canceled the job before it ran. The caller still owns its task.
-            result = BackendOutcome(error=RuntimeError("the executor shut down before running the lock backend call"))
-        outcome.set_result(result)
+            error = RuntimeError("the executor shut down before running the lock backend call")
+        outcome.set_result(call.result() if error is None else BackendOutcome(error=error))
 
     submit_call(loop, executor, func).add_done_callback(settle)
     return outcome
