@@ -18,7 +18,7 @@ __lazy_modules__ = [
 import os
 from abc import ABCMeta
 from pathlib import PurePath
-from types import MethodType
+from types import BuiltinMethodType, MethodType, MethodWrapperType
 from typing import TypeVar, cast
 
 from ._fork import ensure_current_process, fork_transition
@@ -186,6 +186,12 @@ def same_callback(requested: _CallbackT, existing: _CallbackT) -> bool:
     # over different state, so anything else must be the same object.
     if isinstance(requested, MethodType) and isinstance(existing, MethodType):
         return requested.__func__ is existing.__func__ and requested.__self__ is existing.__self__
+    if (
+        isinstance(requested, (BuiltinMethodType, MethodWrapperType))
+        and isinstance(existing, (BuiltinMethodType, MethodWrapperType))
+        and type(requested) is type(existing)
+    ):
+        return requested.__self__ is existing.__self__ and requested == existing
     return requested is existing
 
 
