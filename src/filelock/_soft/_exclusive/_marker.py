@@ -40,7 +40,11 @@ class MarkerSoftFileLock(SoftFileLock):
     @property
     @override
     def is_lock_held_by_us(self) -> bool:
-        """Whether the owner record identifies this process."""
+        """
+        Whether the owner record identifies this process.
+
+        Returns ``False`` if the marker has another hard link.
+        """
         owner = self._read_owner()
         return owner is not None and owner_is_current_process(owner.pid, owner.hostname, owner.start)
 

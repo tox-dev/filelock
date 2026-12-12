@@ -41,7 +41,11 @@ class SoftFileLock(MarkerRecovery):
 
     @property
     def is_lock_held_by_us(self) -> bool:
-        """Whether the marker identifies this process by PID, host and recorded start time."""
+        """
+        Whether the marker identifies this process by PID, host and recorded start time.
+
+        Returns ``False`` if the marker has another hard link.
+        """
         with suppress(OSError, ValueError):
             if (holder := parse_lock_holder(self._holder_content())) is not None:
                 return owner_is_current_process(*holder)

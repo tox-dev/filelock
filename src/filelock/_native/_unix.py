@@ -135,7 +135,11 @@ else:  # pragma: win32 no cover
 
         @property
         def is_lock_held_by_us(self) -> bool:
-            """Whether the soft fallback marker identifies this process."""
+            """
+            Whether the soft fallback marker identifies this process.
+
+            Returns ``False`` if the marker has another hard link.
+            """
             with self._soft_marker() as soft:
                 return soft.is_lock_held_by_us
 
