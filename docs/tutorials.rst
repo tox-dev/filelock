@@ -296,7 +296,7 @@ as an :class:`OwnerRecord <filelock.OwnerRecord>`:
     lease = SoftFileLease("server.lock", lease_duration=30)
 
     with lease:
-        if (owner := lease.owner) is not None:  # None if the marker is missing or unreadable
+        if (owner := lease.owner) is not None:  # None if the marker is missing, unreadable or hard-linked
             print(owner.pid, owner.hostname)
             print(owner.mode)            # "lease"
             print(owner.token)           # names this particular claim
