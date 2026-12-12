@@ -1103,6 +1103,9 @@ Check whether the current process holds the lock:
     with lock:
         print(lock.is_lock_held_by_us)  # True
 
+If the marker has another hard link, ``pid`` returns ``None`` and ``is_lock_held_by_us`` returns ``False``.
+Another account may have linked an unrelated file to the lock path.
+
 Forcibly break a lock regardless of who holds it:
 
 .. code-block:: python
@@ -1126,7 +1129,7 @@ returns an :class:`OwnerRecord <filelock.OwnerRecord>`:
     lease = SoftFileLease("work.lock", lease_duration=30)
 
     if (owner := lease.owner) is None:
-        print("no marker, or its record is malformed or protocol 1")
+        print("no readable protocol 2 owner record")
     else:
         print(owner.pid, repr(owner.hostname))
         print(owner.mode)            # "lease", or "unknown" for a contract this version cannot interpret
@@ -1148,6 +1151,8 @@ Use ``repr(owner.hostname)`` when printing a marker's raw hostname. :class:`~fil
 derives from :class:`BaseFileLock <filelock.BaseFileLock>`, keeps a permanent sentinel at the lock path, and stores one
 record per owner under ``work.lock.filelock/claims``. Read those through
 :attr:`claims <filelock.StrictSoftFileLock.claims>` instead, as :ref:`how-to:Use fail-closed soft locks` shows.
+
+Like ``pid``, ``owner`` returns ``None`` if the marker has another hard link.
 
 ``owner`` reads the marker on disk each time, so it reports whoever currently holds the path, not necessarily this
 process. To ask specifically about this process, use ``is_lock_held_by_us``, which compares the PID, the hostname
