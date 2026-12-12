@@ -27,7 +27,7 @@ import time
 from contextlib import suppress
 from dataclasses import dataclass
 from math import isfinite
-from threading import Event, Thread, current_thread
+from threading import Event, RLock, Thread, current_thread
 from typing import TYPE_CHECKING, Final, Literal
 from weakref import WeakMethod
 
@@ -40,9 +40,17 @@ from ._records import OwnerMode, OwnerRecord, parse_marker, read_lock_file
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-    from typing import Unpack
+    from typing import TypedDict, Unpack
 
     from filelock._core import ExtraValue, LockOptions
+
+    class _LeaseClaimState(TypedDict, total=False):
+        token: str | None
+        compromise: LeaseCompromise | None
+        heartbeat: LeaseHeartbeat | None
+        _latest_token: str | None
+        _previous: tuple[str | None, LeaseCompromise | None] | None
+
 
 #: A lease can lose its marker or be evicted from a read/write generation.
 CompromiseReason = Literal["marker-missing", "owner-changed", "refresh-failed", "evicted"]
@@ -158,7 +166,6 @@ class SoftFileLease(MarkerSoftFileLock):
         self._stop_heartbeat()  # no earlier claim's heartbeat outlives the acquisition of the next one
         # The marker write needs the token before acquisition commits.
         claim.token = token = secrets.token_hex(16)
-        claim.compromise = None
         try:
             super()._acquire()
         except BaseException:
@@ -186,6 +193,15 @@ class SoftFileLease(MarkerSoftFileLock):
             heartbeat.thread.join(timeout=self._heartbeat_interval)
 
     def _start_heartbeat(self, claim: LeaseClaim, fd: int, identity: tuple[int, int], token: str) -> None:
+        notified: Final[Event] = Event()
+        # Release may race acquisition before the worker starts.
+        claim._activate(  # ruff:ignore[private-member-access]  # serializes with a late heartbeat
+            token, self._make_heartbeat(claim, fd, identity, token, notified), notified
+        )
+
+    def _make_heartbeat(
+        self, claim: LeaseClaim, fd: int, identity: tuple[int, int], token: str, notified: Event
+    ) -> LeaseHeartbeat:
         # An old heartbeat must never adopt a new hold's stop event.
         stop: Final[Event] = Event()
         loop: Final[_RefreshLoop] = _RefreshLoop(
@@ -196,26 +212,29 @@ class SoftFileLease(MarkerSoftFileLock):
             fd=fd,
             identity=identity,
             token=token,
+            notified=notified,
             stop=stop,
             interval=self._heartbeat_interval,
             duration=self._lease_duration,
         )
         thread: Final[Thread] = Thread(target=loop.run, name=f"filelock-lease-{os.getpid()}", daemon=True)
-        # Release may race acquisition before the worker starts.
-        claim.heartbeat = LeaseHeartbeat(thread=thread, stop=stop)
-        thread.start()
+        return LeaseHeartbeat(thread=thread, stop=stop)
 
     def _report_compromise(
         self,
         claim: LeaseClaim,
         reason: CompromiseReason,
-        error: OSError | None,
+        error: Exception | None,
         token: str,
+        notified: Event,
     ) -> None:
-        # The heartbeat must report to the acquiring thread's claim, even if release has since cleared its token.
-        claim.compromise = LeaseCompromise(lock_file=self.lock_file, token=token, reason=reason, error=error)
-        if self._on_compromise is not None:
-            self._on_compromise(claim.compromise)
+        compromise = LeaseCompromise(lock_file=self.lock_file, token=token, reason=reason, error=error)
+        # Report to this claim even after release clears claim.token, without overwriting a newer claim.
+        if (
+            claim._record_compromise(compromise, notified=notified)  # ruff:ignore[private-member-access]  # serializes with the next acquire
+            and self._on_compromise is not None
+        ):
+            self._on_compromise(compromise)
 
     @override
     def _raise_if_hold_unusable(self) -> None:
@@ -229,17 +248,41 @@ class SoftFileLease(MarkerSoftFileLock):
             raise RuntimeError(msg)
 
     @override
+    def _finalize_acquire(self) -> None:
+        self._claim._commit()  # ruff:ignore[private-member-access]  # finalize the provisional claim
+
+    @override
     def _release(self) -> None:
         self._stop_heartbeat()
+        claim = self._claim
         if sys.platform != "win32":  # pragma: win32 no cover
             self._record_unreported_loss()
-        self._claim.token = None
-        super()._release()
+        try:
+            super()._release()
+        finally:
+            if not self.is_locked:
+                if not claim._rollback():  # ruff:ignore[private-member-access]  # restore prior claim after release
+                    claim.token = None
+            elif (
+                claim.compromise is None
+                and (token := claim.token) is not None
+                and (notified := claim._notified) is not None  # ruff:ignore[private-member-access]  # same token's dedup flag
+                and (fd := self._context.lock_file_fd) is not None
+                and (identity := self._context.lock_file_fd_identity) is not None
+            ):
+                try:
+                    claim._resume_heartbeat(  # ruff:ignore[private-member-access]  # keep the held claim alive
+                        self._make_heartbeat(claim, fd, identity, token, notified)
+                    )
+                except Exception as error:  # ruff:ignore[blind-except]  # an unrefreshed held claim is compromised
+                    with suppress(Exception):
+                        self._report_compromise(claim, "refresh-failed", error, token, notified)
 
     def _record_unreported_loss(self) -> None:  # pragma: win32 no cover
         if (
             (token := self._claim.token) is None
             or self._claim.compromise is not None
+            or self._claim._previous is not None  # ruff:ignore[private-member-access]  # skip uncommitted rollback
             or (identity := self._context.lock_file_fd_identity) is None
         ):
             return
@@ -264,7 +307,9 @@ class SoftFileLease(MarkerSoftFileLock):
                 with suppress(FileNotFoundError):
                     if os.path.samestat(os.lstat(self._lock_path), held):
                         return
-            self._claim.compromise = LeaseCompromise(lock_file=self.lock_file, token=token, reason=reason)
+            self._claim._record_compromise(  # ruff:ignore[private-member-access]  # serializes with a late heartbeat
+                LeaseCompromise(lock_file=self.lock_file, token=token, reason=reason)
+            )
 
     def _marker_has_break_name(self, held: os.stat_result) -> bool:  # pragma: win32 no cover
         # A contender keeps the original inode under its break name until it commits or rolls back.
@@ -332,26 +377,124 @@ class LeaseClaim:
     :ivar heartbeat: active refresh thread and stop event, or None
     """
 
-    __slots__ = ("compromise", "heartbeat", "token")
+    __slots__ = (
+        "_guard",
+        "_latest_token",
+        "_notified",
+        "_previous",
+        "_previous_notified",
+        "compromise",
+        "heartbeat",
+        "token",
+    )
 
     token: str | None
     compromise: LeaseCompromise | None
     heartbeat: LeaseHeartbeat | None
+    _latest_token: str | None
+    _previous: tuple[str | None, LeaseCompromise | None] | None
+    _guard: RLock
+    _notified: Event | None
+    _previous_notified: Event | None
 
     def __init__(self) -> None:
         self.token = None
         self.compromise = None
         self.heartbeat = None
+        self._latest_token = None
+        self._previous = None
+        self._guard = RLock()
+        self._notified = None
+        self._previous_notified = None
+
+    def __getstate__(self) -> tuple[None, _LeaseClaimState]:
+        with self._guard:
+            return (
+                None,
+                {
+                    "compromise": self.compromise,
+                    "heartbeat": self.heartbeat,
+                    "token": self.token,
+                    "_latest_token": self._latest_token,
+                    "_previous": self._previous,
+                },
+            )
+
+    def __setstate__(self, state: tuple[None, _LeaseClaimState]) -> None:
+        _, slots = state
+        token = slots.get("token")
+        self.token = token
+        self.compromise = slots.get("compromise")
+        self.heartbeat = slots.get("heartbeat")
+        self._latest_token = slots.get("_latest_token", token)
+        self._previous = slots.get("_previous")
+        self._guard = RLock()
+        self._notified = None
+        self._previous_notified = None
+
+    def _activate(self, token: str, heartbeat: LeaseHeartbeat, notified: Event) -> None:
+        with self._guard:
+            self._previous = (self._latest_token, self.compromise)
+            self._previous_notified = self._notified
+            self._latest_token = token
+            self._notified = notified
+            self.compromise = None
+            try:
+                self._start_heartbeat_thread(heartbeat)
+            except BaseException:
+                self._rollback()
+                raise
+
+    def _start_heartbeat_thread(self, heartbeat: LeaseHeartbeat) -> None:
+        self.heartbeat = heartbeat
+        try:
+            heartbeat.thread.start()
+        except BaseException:
+            heartbeat.stop.set()
+            self.heartbeat = None
+            raise
+
+    def _rollback(self) -> bool:
+        with self._guard:
+            if self._previous is None:
+                return False
+            self._latest_token, self.compromise = self._previous
+            self._notified = self._previous_notified
+            self._previous = None
+            self._previous_notified = None
+            self.token = None
+            return True
+
+    def _resume_heartbeat(self, heartbeat: LeaseHeartbeat) -> None:
+        with self._guard:
+            self._start_heartbeat_thread(heartbeat)
+
+    def _commit(self) -> None:
+        with self._guard:
+            self._previous = None
+            self._previous_notified = None
+
+    def _record_compromise(self, compromise: LeaseCompromise, *, notified: Event | None = None) -> bool:
+        with self._guard:
+            if self._latest_token == compromise.token and self.compromise is None:
+                self.compromise = compromise
+            elif self._previous is not None and self._previous[0] == compromise.token and self._previous[1] is None:
+                self._previous = (self._previous[0], compromise)
+            if notified is None or notified.is_set():
+                return False
+            notified.set()
+            return True
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _RefreshLoop:
-    report: WeakMethod[Callable[[LeaseClaim, CompromiseReason, OSError | None, str], None]]
+    report: WeakMethod[Callable[[LeaseClaim, CompromiseReason, Exception | None, str, Event], None]]
     lock_file: str
     claim: LeaseClaim
     fd: int
     identity: tuple[int, int]
     token: str
+    notified: Event
     stop: Event
     interval: float
     duration: float
@@ -371,7 +514,13 @@ class _RefreshLoop:
             if outcome == "transient" and time.monotonic() - last_success < self.duration - self.interval:
                 continue
             if (report := self.report()) is not None:
-                report(self.claim, "refresh-failed" if outcome == "transient" else outcome, error, self.token)
+                report(
+                    self.claim,
+                    "refresh-failed" if outcome == "transient" else outcome,
+                    error,
+                    self.token,
+                    self.notified,
+                )
             return
 
     def _refresh(self) -> tuple[_RefreshOutcome, OSError | None]:

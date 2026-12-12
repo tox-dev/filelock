@@ -341,10 +341,16 @@ class LockAcquisition(LockRelease):
             self._commit_release()
         elif levels_before:
             self._context.lock_counter = levels_before
-        elif (registry := self._context.lock_file_registry) is None:
-            self._commit_acquire(canonical)
         else:
-            registry.setdefault(self._context.lock_file_key, self._holder_id)
+            if (registry := self._context.lock_file_registry) is None:
+                self._commit_acquire(canonical)
+            else:
+                registry.setdefault(self._context.lock_file_key, self._holder_id)
+            self._finalize_acquire()
+
+    def _finalize_acquire(self) -> None:
+        # Only renewable leases track a provisional claim until acquisition returns.
+        ...
 
 
 class ReadWriteBackend:

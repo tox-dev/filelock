@@ -280,10 +280,9 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
             # A canceled provisional acquire must finish rollback before another caller can claim its descriptor.
             canonical_path = await self._off_loop(self._resolve_lock_path)
             self._async_context.rollback_tried = False
+            succeeded = False
             try:
-                self._context.lock_counter = 1
-                self._raise_if_would_deadlock(canonical_path, timeout=timeout, blocking=blocking)
-                self._pin_lock_path(canonical_path)
+                self._prepare_async_acquire(canonical_path, timeout=timeout, blocking=blocking)
                 await self._async_poll_until_acquired(
                     blocking=blocking,
                     cancel_check=cancel_check,
@@ -291,15 +290,29 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
                     poll_interval=poll_interval,
                     start_time=start_time,
                 )
-                self._commit_acquire(canonical_path)
-                return AsyncAcquireReturnProxy(lock=self)
+                proxy = self._finish_async_acquire(canonical_path)
+                succeeded = True
+                return proxy  # ruff:ignore[try-consider-else]  # an interrupt at return must still roll back the hold
             except BaseException as error:
+                succeeded = False
                 try:
                     if not self._async_context.rollback_tried:
                         await self._rollback_failed_acquire_async(error)
                 finally:
                     self._reconcile_failed_acquire(canonical_path, levels_before=0)
                 raise
+            finally:
+                if succeeded:
+                    self._finalize_acquire()
+
+    def _prepare_async_acquire(self, canonical_path: str, *, timeout: float, blocking: bool) -> None:
+        self._context.lock_counter = 1
+        self._raise_if_would_deadlock(canonical_path, timeout=timeout, blocking=blocking)
+        self._pin_lock_path(canonical_path)
+
+    def _finish_async_acquire(self, canonical_path: str) -> AsyncAcquireReturnProxy[Self]:
+        self._commit_acquire(canonical_path)
+        return AsyncAcquireReturnProxy(lock=self)
 
     @staticmethod
     @override
