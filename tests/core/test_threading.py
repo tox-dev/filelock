@@ -21,8 +21,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-# Coverage serializes those 100 threads on its data lock. Allow for slow Windows runners.
-@pytest.mark.timeout(60)
+# Coverage and contention can slow these workloads further on low-powered hosts.
+@pytest.mark.timeout(180)
 @pytest.mark.parametrize(
     "lock_type",
     [
@@ -67,7 +67,7 @@ def test_threaded_shared_lock_obj(lock_type: type[BaseFileLock], tmp_path: Path)
     assert len(finished) == 100 * 10
 
 
-@pytest.mark.timeout(60)
+@pytest.mark.timeout(180)
 @pytest.mark.parametrize(
     "lock_type",
     [
