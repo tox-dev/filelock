@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import BrokenExecutor, ThreadPoolExecutor
 from errno import ENOSYS
 from typing import TYPE_CHECKING
 
@@ -46,6 +47,55 @@ async def test_executor_can_be_reassigned(tmp_path: Path) -> None:
             assert lock.is_locked
     lock.executor = None
     assert lock.executor is None
+
+
+@pytest.mark.parametrize("lock_type", [AsyncFileLock, AsyncSoftFileLock])
+@pytest.mark.asyncio
+async def test_executor_initializer_failure_reaches_the_caller(
+    tmp_path: Path, lock_type: type[BaseAsyncFileLock]
+) -> None:
+    lock = lock_type(tmp_path / "a")
+
+    def fail_initializer() -> None:
+        msg = "worker initialization failed"
+        raise RuntimeError(msg)
+
+    loop = asyncio.get_running_loop()
+    settled = asyncio.Event()
+    callback_errors: list[BaseException] = []
+    previous_handler = loop.get_exception_handler()
+
+    def callback_failed(  # pragma: no cover  # only the regression's broken completion callback reaches this handler
+        _loop: asyncio.AbstractEventLoop,
+        context: dict[str, object],  # simplint: ignore[imprecise-annotation]  # asyncio error contexts mix types
+    ) -> None:
+        error = context.get("exception")
+        assert isinstance(error, BaseException)
+        callback_errors.append(error)
+        settled.set()
+
+    with ThreadPoolExecutor(max_workers=1, initializer=fail_initializer) as executor:
+        lock.executor = executor
+        loop.set_exception_handler(callback_failed)
+        task = asyncio.create_task(lock.acquire())
+        task.add_done_callback(lambda _task: settled.set())
+        try:
+            # Both the operation's completion and a broken completion callback wake this check, without a timed race.
+            await settled.wait()
+            assert task.done(), callback_errors
+            with pytest.raises(BrokenExecutor, match="initializer"):
+                await task
+            assert not callback_errors
+            assert (lock.is_locked, lock.lock_counter) == (False, 0)
+        finally:
+            loop.set_exception_handler(previous_handler)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            lock.executor = None
+            await lock.release()
+
+    async with lock:
+        assert lock.is_locked
 
 
 @pytest.mark.asyncio

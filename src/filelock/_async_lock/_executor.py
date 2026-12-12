@@ -112,6 +112,8 @@ def run_in_executor(
         except asyncio.CancelledError:
             # Executor shutdown canceled the job before it ran. The caller still owns its task.
             result = BackendOutcome(error=RuntimeError("the executor shut down before running the lock backend call"))
+        except BaseException as error:  # ruff:ignore[blind-except]  # executor failures must settle the waiting operation too
+            result = BackendOutcome(error=error)
         outcome.set_result(result)
 
     submit_call(loop, executor, func).add_done_callback(settle)
