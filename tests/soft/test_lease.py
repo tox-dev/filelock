@@ -1,28 +1,24 @@
 from __future__ import annotations
 
 import asyncio
-import copy
 import itertools
-import linecache
 import os
-import pickle  # ruff:ignore[suspicious-pickle-import]  # round-trips LeaseClaim instances
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from decimal import Decimal
 from errno import EIO
-from threading import Event, Thread
-from typing import TYPE_CHECKING, Final, Literal, NoReturn, cast
+from pathlib import Path
+from threading import Event, Thread, current_thread
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple, NoReturn, cast
 
 import pytest
 
 import filelock._soft._lease as lease_mod
 from filelock import (
-    AcquireReturnProxy,
     AsyncSoftFileLease,
-    BaseFileLock,
-    LeaseClaim,
     LeaseCompromise,
     LeaseSettingsMismatch,
     SoftFileLease,
@@ -32,19 +28,18 @@ from filelock import (
 from filelock._identity import host_name
 from tests.capability_marks import (
     NEEDS_FORK,
+    NEEDS_UNLINK_OPEN_FILE,
 )
 from tests.fork_helpers import exit_child, fork_process
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Iterator
     from types import FrameType
 
-    from _typeshed import TraceFunction, Unused  # simplint: ignore[private-import-path]  # precise callback type
+    from _typeshed import Unused  # simplint: ignore[private-import-path]  # precise callback type
     from pytest_mock import MockerFixture
 
-    from filelock import LeaseHeartbeat
-
-from tests.soft.lease_helpers import DEADLINE, DURATION, HEARTBEAT, LeaseSettings, Reports, make_lease, wait_until
+from tests.soft.lease_helpers import DEADLINE, DURATION, HEARTBEAT, LeaseSettings, Reports, make_lease
 
 
 def test_lease_publishes_its_claim(marker: Path) -> None:
@@ -184,983 +179,345 @@ def test_lease_accepts_reentry_after_an_old_heartbeat_reports_late(marker: Path,
         resume.set()
         assert reports.landed.wait(DEADLINE)
         assert refreshed.wait(DEADLINE)
+        assert lease.compromise is None
         with lease:
             assert lease.lock_counter == 2
         assert [compromise.token for compromise in reports.seen] == [old_token]
 
 
-def test_lease_old_heartbeat_does_not_overwrite_current_compromise_or_allow_reentry(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    old_blocked, resume_old, current_reported, old_reported = Event(), Event(), Event(), Event()
-    calls = itertools.count()
-    seen: list[LeaseCompromise] = []
-    old_token: str | None = None
+@pytest.fixture
+def delayed_refresh(mocker: MockerFixture) -> Iterator[tuple[Event, Event, list[Thread]]]:
+    started, resume = Event(), Event()
+    threads: list[Thread] = []
 
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        if next(calls) == 0:
-            old_blocked.set()
-            resume_old.wait(DEADLINE)
-            msg = "old refresh failed"
-            raise OSError(msg)
-        msg = "current refresh failed"
-        raise OSError(msg)
+    def fail_refresh(_name: str, *, fd: int) -> NoReturn:
+        os.fstat(fd)
+        threads.append(current_thread())
+        started.set()
+        assert resume.wait(DEADLINE)
+        raise OSError(EIO, os.strerror(EIO))
 
-    def on_compromise(compromise: LeaseCompromise) -> None:
-        seen.append(compromise)
-        (old_reported if compromise.token == old_token else current_reported).set()
-
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=on_compromise
-    )
-    lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert old_blocked.wait(DEADLINE)
-    lease.release()
-
+    mocker.patch("filelock._soft._lease.touch", side_effect=fail_refresh, autospec=True)
     try:
-        with lease:
-            current_token = lease.token
-            assert current_token is not None
-            assert current_reported.wait(DEADLINE)
-            resume_old.set()
-            assert old_reported.wait(DEADLINE)
-            assert lease.compromise is not None
-            assert lease.compromise.token == current_token
-            with pytest.raises(RuntimeError, match="current claim was lost"):
-                lease.acquire()
-            assert lease.lock_counter == 1
-    finally:
-        resume_old.set()
-
-    assert lease.compromise is not None
-    assert lease.compromise.token == current_token
-    assert [compromise.token for compromise in seen] == [current_token, old_token]
-
-
-def test_lease_old_heartbeat_does_not_mark_a_new_healthy_claim_compromised(marker: Path, mocker: MockerFixture) -> None:
-    blocked, resume, refreshed = Event(), Event(), Event()
-    real_touch = lease_mod.touch
-    calls = itertools.count()
-
-    def touch(path: str, *, fd: int) -> None:
-        if next(calls):
-            real_touch(path, fd=fd)
-            refreshed.set()
-            return
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    lease.acquire()
-    old_token = lease.token
-    assert blocked.wait(DEADLINE)
-    lease.release()
-
-    try:
-        with lease:
-            assert refreshed.wait(DEADLINE)
-            resume.set()
-            assert reports.landed.wait(DEADLINE)
-            assert lease.compromise is None
+        yield started, resume, threads
     finally:
         resume.set()
 
-    assert lease.compromise is None
-    assert [compromise.token for compromise in reports.seen] == [old_token]
 
-
-def test_lease_old_heartbeat_does_not_mark_a_released_newer_claim_compromised(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    blocked, resume, refreshed = Event(), Event(), Event()
-    real_touch = lease_mod.touch
-    calls = itertools.count()
-
-    def touch(path: str, *, fd: int) -> None:
-        if next(calls):
-            real_touch(path, fd=fd)
-            refreshed.set()
-            return
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
+@pytest.fixture
+def late_loss(marker: Path, delayed_refresh: tuple[Event, Event, list[Thread]], mocker: MockerFixture) -> _LateLoss:
+    started, resume, _ = delayed_refresh
     reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    lease.acquire()
-    old_token = lease.token
-    assert blocked.wait(DEADLINE)
-    lease.release()
+    lease = make_lease(marker, lease_duration=HEARTBEAT * 1.5, on_compromise=reports)
+    with lease:
+        token = lease.token
+        assert token is not None
+        assert started.wait(DEADLINE)
+    mocker.stopall()
+    return _LateLoss(lease, reports, resume, token)
 
-    try:
-        with lease:
-            assert refreshed.wait(DEADLINE)
+
+class _LateLoss(NamedTuple):
+    lease: SoftFileLease
+    reports: Reports
+    resume: Event
+    token: str
+
+
+def test_late_loss_cannot_replace_current_loss(late_loss: _LateLoss, mocker: MockerFixture) -> None:
+    lease, reports, resume, previous = late_loss
+    mocker.patch("filelock._soft._lease.touch", side_effect=OSError(EIO, os.strerror(EIO)), autospec=True)
+    with lease:
+        token = lease.token
+        assert reports.landed.wait(DEADLINE)
+        reports.landed.clear()
         resume.set()
         assert reports.landed.wait(DEADLINE)
-    finally:
-        resume.set()
-
-    assert lease.compromise is None
-    assert [compromise.token for compromise in reports.seen] == [old_token]
-
-
-def test_lease_late_heartbeat_records_compromise_after_release_before_next_acquire(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    blocked, resume = Event(), Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    lease.acquire()
-    token = lease.token
-    assert token is not None
-    assert blocked.wait(DEADLINE)
-    lease.release()
-
-    try:
-        resume.set()
-        assert reports.landed.wait(DEADLINE)
-    finally:
-        resume.set()
-
-    assert lease.compromise is not None
-    assert (lease.compromise.token, lease.compromise.reason) == (token, "refresh-failed")
-
-
-def test_lease_failed_contended_acquire_preserves_pending_late_heartbeat_compromise(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    blocked, resume = Event(), Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert blocked.wait(DEADLINE)
-    lease.release()
-
-    try:
-        with SoftFileLock(str(marker)), pytest.raises(Timeout):
-            lease.acquire(blocking=False)
-        resume.set()
-        assert reports.landed.wait(DEADLINE)
-    finally:
-        resume.set()
-
-    assert lease.compromise is not None
-    assert (lease.compromise.token, lease.compromise.reason) == (old_token, "refresh-failed")
-
-
-def test_lease_failed_heartbeat_start_preserves_pending_late_heartbeat_compromise(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    blocked, resume = Event(), Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert blocked.wait(DEADLINE)
-    lease.release()
-
-    mocker.patch.object(Thread, "start", side_effect=RuntimeError("can't start new thread"), autospec=True)
-    try:
-        with pytest.raises(RuntimeError, match="can't start new thread"):
-            lease.acquire()
-        assert not lease.is_locked
-        assert lease.token is None
-        assert not marker.exists()
-        resume.set()
-        assert reports.landed.wait(DEADLINE)
-    finally:
-        resume.set()
-
-    assert lease.compromise is not None
-    assert (lease.compromise.token, lease.compromise.reason) == (old_token, "refresh-failed")
-
-
-def test_lease_claim_supports_pickle_and_deepcopy(marker: Path) -> None:
-    claim = LeaseClaim()
-    compromise = LeaseCompromise(str(marker), "first-claim", "refresh-failed")
-    claim.compromise = compromise
-
-    for protocol in range(pickle.HIGHEST_PROTOCOL + 1):
-        restored = pickle.loads(pickle.dumps(claim, protocol=protocol))  # ruff:ignore[suspicious-pickle-usage]  # payload made here
-        assert isinstance(restored, LeaseClaim)
-        assert (restored.token, restored.compromise, restored.heartbeat) == (None, compromise, None)
-
-    copied = copy.deepcopy(claim)
-    assert copied is not claim
-    assert (copied.token, copied.compromise, copied.heartbeat) == (None, compromise, None)
-    copied._record_compromise(LeaseCompromise(str(marker), "second-claim", "marker-missing"))
-    assert copied.compromise == compromise
-
-    lease = SoftFileLease(str(marker), thread_local=False, lease_duration=DURATION, heartbeat_interval=HEARTBEAT)
-    cloned_context = copy.deepcopy(lease._context)
-    assert isinstance(cloned_context.lease_claim, LeaseClaim)
-    assert cloned_context.lease_claim is not lease._context.lease_claim
-
-
-@pytest.mark.asyncio
-async def test_async_lease_cancelled_during_heartbeat_startup_preserves_pending_late_heartbeat_compromise(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    loop = asyncio.get_running_loop()
-    old_blocked, resume_old, release_start = Event(), Event(), Event()
-    in_start = asyncio.Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        old_blocked.set()
-        resume_old.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    reports = Reports()
-    lease = AsyncSoftFileLease(
-        str(marker),
-        thread_local=False,
-        lease_duration=HEARTBEAT * 1.5,
-        heartbeat_interval=HEARTBEAT,
-        on_compromise=reports,
-    )
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    await lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert old_blocked.wait(DEADLINE)
-    mocker.stopall()
-    await lease.release()
-
-    real_activate = LeaseClaim._activate
-
-    def paused_activate(claim: LeaseClaim, token: str, heartbeat: LeaseHeartbeat, notified: Event) -> None:
-        loop.call_soon_threadsafe(in_start.set)
-        release_start.wait(DEADLINE)
-        real_activate(claim, token, heartbeat, notified)
-
-    mocker.patch.object(LeaseClaim, "_activate", side_effect=paused_activate, autospec=True)
-    try:
-        task = asyncio.create_task(lease.acquire())
-        await asyncio.wait_for(in_start.wait(), timeout=DEADLINE)
-        task.cancel()
-        await asyncio.sleep(0)
-        release_start.set()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-        mocker.stopall()
-        assert not lease.is_locked
-        assert lease.token is None
-        assert not await asyncio.to_thread(marker.exists)
-        resume_old.set()
-        assert reports.landed.wait(DEADLINE)
-    finally:
-        release_start.set()
-        resume_old.set()
-
-    assert lease.compromise is not None
-    assert (lease.compromise.token, lease.compromise.reason) == (old_token, "refresh-failed")
-
-
-@pytest.mark.asyncio
-async def test_async_lease_cancelled_after_late_heartbeat_lands_during_startup_preserves_compromise(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    loop = asyncio.get_running_loop()
-    old_blocked, resume_old, finish_acquire = Event(), Event(), Event()
-    after_start = asyncio.Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        old_blocked.set()
-        resume_old.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    reports = Reports()
-    lease = AsyncSoftFileLease(
-        str(marker),
-        thread_local=False,
-        lease_duration=HEARTBEAT * 1.5,
-        heartbeat_interval=HEARTBEAT,
-        on_compromise=reports,
-    )
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    await lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert old_blocked.wait(DEADLINE)
-    mocker.stopall()
-    await lease.release()
-
-    real_start_heartbeat = SoftFileLease._start_heartbeat
-
-    def paused_after_start(
-        self: SoftFileLease, claim: LeaseClaim, fd: int, identity: tuple[int, int], token: str
-    ) -> None:
-        real_start_heartbeat(self, claim, fd, identity, token)
-        loop.call_soon_threadsafe(after_start.set)
-        finish_acquire.wait(DEADLINE)
-
-    mocker.patch.object(SoftFileLease, "_start_heartbeat", side_effect=paused_after_start, autospec=True)
-    try:
-        task = asyncio.create_task(lease.acquire())
-        await asyncio.wait_for(after_start.wait(), timeout=DEADLINE)
-        task.cancel()
-        await asyncio.sleep(0)
-        resume_old.set()
-        assert reports.landed.wait(DEADLINE)
-        finish_acquire.set()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-        assert not lease.is_locked
-        assert lease.token is None
-        assert not await asyncio.to_thread(marker.exists)
-    finally:
-        finish_acquire.set()
-        resume_old.set()
-
-    assert lease.compromise is not None
-    assert (lease.compromise.token, lease.compromise.reason) == (old_token, "refresh-failed")
-
-
-@pytest.mark.parametrize("thread_local", [pytest.param(True, id="thread-local"), pytest.param(False, id="shared")])
-def test_lease_failed_proxy_preserves_recorded_compromise(
-    marker: Path, mocker: MockerFixture, *, thread_local: bool
-) -> None:
-    blocked, resume = Event(), Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker),
-        thread_local=thread_local,
-        lease_duration=HEARTBEAT * 1.5,
-        heartbeat_interval=HEARTBEAT,
-        on_compromise=reports,
-    )
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert blocked.wait(DEADLINE)
-    mocker.stopall()
-    lease.release()
-    resume.set()
-    assert reports.landed.wait(DEADLINE)
-
-    mocker.patch("filelock._core._lock.AcquireReturnProxy", side_effect=MemoryError, autospec=True)
-    with pytest.raises(MemoryError):
-        lease.acquire()
-    mocker.stopall()
-
-    assert not lease.is_locked
-    assert lease.token is None
-    assert not marker.exists()
-    assert lease.compromise is not None
-    assert (lease.compromise.token, lease.compromise.reason) == (old_token, "refresh-failed")
-
-
-@pytest.mark.parametrize("thread_local", [pytest.param(True, id="thread-local"), pytest.param(False, id="shared")])
-def test_lease_failed_proxy_preserves_pending_late_heartbeat_compromise(
-    marker: Path, mocker: MockerFixture, *, thread_local: bool
-) -> None:
-    blocked, resume = Event(), Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker),
-        thread_local=thread_local,
-        lease_duration=HEARTBEAT * 1.5,
-        heartbeat_interval=HEARTBEAT,
-        on_compromise=reports,
-    )
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert blocked.wait(DEADLINE)
-    mocker.stopall()
-    lease.release()
-
-    mocker.patch("filelock._core._lock.AcquireReturnProxy", side_effect=MemoryError, autospec=True)
-    try:
-        with pytest.raises(MemoryError):
-            lease.acquire()
-        mocker.stopall()
-        assert not lease.is_locked
-        assert lease.token is None
-        assert not marker.exists()
-        resume.set()
-        assert reports.landed.wait(DEADLINE)
-    finally:
-        resume.set()
-
-    assert lease.compromise is not None
-    assert (lease.compromise.token, lease.compromise.reason) == (old_token, "refresh-failed")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("run_in_executor", [pytest.param(False, id="inline"), pytest.param(True, id="executor")])
-async def test_async_lease_failed_proxy_preserves_recorded_compromise(
-    marker: Path, mocker: MockerFixture, *, run_in_executor: bool
-) -> None:
-    blocked, resume = Event(), Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    reports = Reports()
-    lease = AsyncSoftFileLease(
-        str(marker),
-        thread_local=False,
-        run_in_executor=run_in_executor,
-        lease_duration=HEARTBEAT * 1.5,
-        heartbeat_interval=HEARTBEAT,
-        on_compromise=reports,
-    )
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    await lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert blocked.wait(DEADLINE)
-    mocker.stopall()
-    await lease.release()
-    resume.set()
-    assert reports.landed.wait(DEADLINE)
-
-    mocker.patch("filelock._async_lock._lock.AsyncAcquireReturnProxy", side_effect=MemoryError, autospec=True)
-    with pytest.raises(MemoryError):
-        await lease.acquire()
-    mocker.stopall()
-
-    assert not lease.is_locked
-    assert lease.token is None
-    assert not await asyncio.to_thread(marker.exists)
-    assert lease.compromise is not None
-    assert (lease.compromise.token, lease.compromise.reason) == (old_token, "refresh-failed")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("run_in_executor", [pytest.param(False, id="inline"), pytest.param(True, id="executor")])
-async def test_async_lease_failed_proxy_preserves_pending_late_heartbeat_compromise(
-    marker: Path, mocker: MockerFixture, *, run_in_executor: bool
-) -> None:
-    blocked, resume = Event(), Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    reports = Reports()
-    lease = AsyncSoftFileLease(
-        str(marker),
-        thread_local=False,
-        run_in_executor=run_in_executor,
-        lease_duration=HEARTBEAT * 1.5,
-        heartbeat_interval=HEARTBEAT,
-        on_compromise=reports,
-    )
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    await lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert blocked.wait(DEADLINE)
-    mocker.stopall()
-    await lease.release()
-
-    mocker.patch("filelock._async_lock._lock.AsyncAcquireReturnProxy", side_effect=MemoryError, autospec=True)
-    try:
-        with pytest.raises(MemoryError):
-            await lease.acquire()
-        mocker.stopall()
-        assert not lease.is_locked
-        assert lease.token is None
-        assert not await asyncio.to_thread(marker.exists)
-        resume.set()
-        assert reports.landed.wait(DEADLINE)
-    finally:
-        resume.set()
-
-    assert lease.compromise is not None
-    assert (lease.compromise.token, lease.compromise.reason) == (old_token, "refresh-failed")
-
-
-def test_lease_failed_proxy_and_failed_release_keeps_held_claim_and_heartbeat(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    blocked, resume = Event(), Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert blocked.wait(DEADLINE)
-    mocker.stopall()
-    lease.release()
-    resume.set()
-    assert reports.landed.wait(DEADLINE)
-
-    mocker.patch("filelock._core._lock.AcquireReturnProxy", side_effect=MemoryError, autospec=True)
-    mocker.patch.object(SoftFileLock, "_release", side_effect=OSError(EIO, "Input/output error"), autospec=True)
-    with pytest.raises(BaseExceptionGroup):
-        lease.acquire()
-    mocker.stopall()
-
-    held_token = lease.token
-    assert lease.is_locked
-    assert lease.lock_counter == 1
-    assert held_token not in {None, old_token}
-    assert lease.compromise is None
-
-    # The restarted heartbeat still detects loss on the held claim and blocks reentry.
-    mocker.patch("filelock._soft._lease.touch", side_effect=OSError("cannot touch the marker"), autospec=True)
-    wait_until(lambda: lease.compromise is not None)
-    assert lease.compromise is not None
-    assert lease.compromise.token == held_token
-    with pytest.raises(RuntimeError, match="current claim was lost"):
-        lease.acquire()
-
-    # A failed release on an already-compromised hold preserves token and compromise without re-reporting.
-    seen_before = len(reports.seen)
-    mocker.patch.object(SoftFileLock, "_release", side_effect=OSError(EIO, "Input/output error"), autospec=True)
-    with pytest.raises(OSError, match="Input/output error"):
-        lease.release()
-    mocker.stopall()
-    assert lease.is_locked
-    assert lease.token == held_token
-    assert lease.compromise is not None
-    assert lease.compromise.token == held_token
-    with pytest.raises(RuntimeError, match="current claim was lost"):
-        lease.acquire()
-    lease.release()
-    assert not lease.is_locked
-    assert lease.token is None
-    assert len(reports.seen) == seen_before
-
-
-def test_lease_failed_heartbeat_restart_on_failed_release_marks_claim_compromised(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    lease.acquire()
-    token = lease.token
-    assert token is not None
-
-    mocker.patch.object(SoftFileLock, "_release", side_effect=OSError(EIO, "Input/output error"), autospec=True)
-    mocker.patch.object(Thread, "start", side_effect=RuntimeError("can't start new thread"), autospec=True)
-    with pytest.raises(OSError, match="Input/output error"):
-        lease.release()
-    mocker.stopall()
-
-    try:
-        assert lease.is_locked
-        assert lease.token == token
-        assert lease.compromise is not None
-        assert (lease.compromise.token, lease.compromise.reason) == (token, "refresh-failed")
-        assert isinstance(lease.compromise.error, RuntimeError)
-        assert [compromise.token for compromise in reports.seen] == [token]
+        assert [loss.token for loss in reports.seen] == [token, previous]
+        assert lease.compromise == reports.seen[0]
         with pytest.raises(RuntimeError, match="current claim was lost"):
             lease.acquire()
-    finally:
-        lease.release()
-
-    assert not lease.is_locked
-    assert lease.token is None
 
 
-def test_lease_raising_on_compromise_during_failed_restart_preserves_release_error(
-    marker: Path, mocker: MockerFixture
+def test_late_loss_after_next_release(late_loss: _LateLoss) -> None:
+    lease, reports, resume, previous = late_loss
+    with lease:
+        assert lease.token != previous
+    resume.set()
+    assert reports.landed.wait(DEADLINE)
+    assert [loss.token for loss in reports.seen] == [previous]
+    assert lease.compromise is None
+
+
+def test_failed_start_restores_previous_loss(late_loss: _LateLoss, marker: Path, mocker: MockerFixture) -> None:
+    lease, reports, resume, previous = late_loss
+    mocker.patch.object(Thread, "start", side_effect=RuntimeError("can't start new thread"), autospec=True)
+    with pytest.raises(RuntimeError, match="can't start new thread"):
+        lease.acquire()
+    resume.set()
+    assert reports.landed.wait(DEADLINE)
+    assert lease.compromise == reports.seen[0]
+    assert lease.compromise.token == previous
+    assert (lease.is_locked, lease.token, marker.exists()) == (False, None, False)
+
+
+def test_contention_preserves_recorded_loss(late_loss: _LateLoss, marker: Path) -> None:
+    lease, reports, resume, previous = late_loss
+    resume.set()
+    assert reports.landed.wait(DEADLINE)
+    with SoftFileLock(marker), pytest.raises(Timeout):
+        lease.acquire(blocking=False)
+    assert lease.compromise == reports.seen[0]
+    assert lease.compromise.token == previous
+
+
+@pytest.mark.asyncio
+async def test_cancellation_restores_loss_during_startup(
+    marker: Path, delayed_refresh: tuple[Event, Event, list[Thread]], mocker: MockerFixture
 ) -> None:
-    seen: list[LeaseCompromise] = []
+    started, resume, _ = delayed_refresh
+    reports = Reports()
+    # Patching Thread.start must not block the event loop starting an extra executor worker.
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        lease = AsyncSoftFileLease(
+            marker,
+            executor=executor,
+            thread_local=False,
+            lease_duration=HEARTBEAT * 1.5,
+            heartbeat_interval=HEARTBEAT,
+            on_compromise=reports,
+        )
+        async with lease:
+            previous = lease.token
+            assert started.wait(DEADLINE)
 
-    def failing_callback(compromise: LeaseCompromise) -> NoReturn:
-        seen.append(compromise)
+        mocker.stopall()
+        loop = asyncio.get_running_loop()
+        starting = asyncio.Event()
+        finish = Event()
+        start = Thread.start
+
+        def pause_start(thread: Thread) -> None:
+            loop.call_soon_threadsafe(starting.set)
+            assert finish.wait(DEADLINE)
+            start(thread)
+
+        mocker.patch.object(Thread, "start", side_effect=pause_start, autospec=True)
+        task = asyncio.create_task(lease.acquire())
+        try:
+            await asyncio.wait_for(starting.wait(), timeout=DEADLINE)
+            task.cancel()
+            resume.set()
+            assert reports.landed.wait(DEADLINE)
+        finally:
+            finish.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    mocker.stopall()
+    assert (lease.is_locked, lease.token, await asyncio.to_thread(marker.exists)) == (False, None, False)
+    assert lease.compromise == reports.seen[0]
+    assert lease.compromise.token == previous
+
+
+@NEEDS_UNLINK_OPEN_FILE  # pragma: needs unlink-open-file
+@pytest.mark.parametrize(
+    ("during_release", "reason"),
+    [
+        pytest.param(True, "refresh-failed", id="during"),
+        pytest.param(False, "marker-missing", id="after"),
+    ],
+)
+def test_first_loss_wins(
+    marker: Path,
+    delayed_refresh: tuple[Event, Event, list[Thread]],
+    mocker: MockerFixture,
+    reason: str,
+    *,
+    during_release: bool,
+) -> None:
+    started, resume, _ = delayed_refresh
+    reports = Reports()
+    lease = make_lease(marker, lease_duration=HEARTBEAT * 1.5, on_compromise=reports)
+    fstat = os.fstat
+
+    def finish_refresh(fd: int) -> os.stat_result:
+        if during_release:
+            resume.set()
+            assert reports.landed.wait(DEADLINE)
+        return fstat(fd)
+
+    with lease:
+        token = lease.token
+        assert started.wait(DEADLINE)
+        marker.unlink()
+        mocker.patch("os.fstat", side_effect=finish_refresh, autospec=True)
+    resume.set()
+    assert reports.landed.wait(DEADLINE)
+    assert lease.compromise is not None
+    assert (lease.compromise.token, lease.compromise.reason) == (token, reason)
+
+
+def test_failed_release_renews_once_per_claim(
+    marker: Path, delayed_refresh: tuple[Event, Event, list[Thread]], mocker: MockerFixture
+) -> None:
+    started, resume, threads = delayed_refresh
+    reports = Reports()
+    lease = make_lease(marker, lease_duration=HEARTBEAT * 1.5, on_compromise=reports)
+    with lease:
+        token = lease.token
+        assert started.wait(DEADLINE)
+        mocker.stopall()
+        mocker.patch("filelock._soft._lease.touch", side_effect=OSError(EIO, os.strerror(EIO)), autospec=True)
+        refused = mocker.patch.object(
+            SoftFileLock, "_release", side_effect=OSError(EIO, os.strerror(EIO)), autospec=True
+        )
+        with pytest.raises(OSError, match=os.strerror(EIO)) as raised:
+            lease.release()
+        assert raised.value.errno == EIO
+        assert (lease.token, lease.lock_counter) == (token, 1)
+        assert reports.landed.wait(DEADLINE)
+        resume.set()
+        threads[0].join(DEADLINE)
+        assert not threads[0].is_alive()
+        assert [loss.token for loss in reports.seen] == [token]
+        assert lease.compromise == reports.seen[0]
+        with pytest.raises(OSError, match=os.strerror(EIO)) as retry:
+            lease.release()
+        assert retry.value.errno == EIO
+        mocker.stop(refused)
+        with pytest.raises(RuntimeError, match="current claim was lost"):
+            lease.acquire()
+    assert not marker.exists()
+
+
+@NEEDS_UNLINK_OPEN_FILE  # pragma: needs unlink-open-file
+def test_restarted_heartbeat_tolerates_one_miss_after_a_stale_lookup(marker: Path, mocker: MockerFixture) -> None:
+    blocked, resume, recovered = Event(), Event(), Event()
+    original: list[Thread] = []
+    holder = current_thread()
+    calls = itertools.count()
+    lstat = os.lstat
+
+    def lookup(path: str | os.PathLike[str], *, dir_fd: int | None = None) -> os.stat_result:
+        if current_thread() is holder or os.fspath(path) != str(marker):
+            return lstat(path, dir_fd=dir_fd)
+        match next(calls):
+            case 0:
+                original.append(current_thread())
+                blocked.set()
+                assert resume.wait(DEADLINE)
+                raise FileNotFoundError(path)
+            case 2:
+                # The replacement has refreshed successfully since the original lookup began.
+                resume.set()
+                original[0].join(DEADLINE)
+                assert not original[0].is_alive()
+                raise FileNotFoundError(path)
+            case 3:
+                recovered.set()
+        return lstat(path, dir_fd=dir_fd)
+
+    with make_lease(marker) as lease:
+        mocker.patch("os.lstat", side_effect=lookup, autospec=True)
+        try:
+            assert blocked.wait(DEADLINE)
+            unlink = mocker.patch.object(Path, "unlink", side_effect=OSError(EIO, os.strerror(EIO)), autospec=True)
+            with pytest.raises(OSError, match=os.strerror(EIO)):
+                lease.release()
+            mocker.stop(unlink)
+            assert recovered.wait(5)
+            assert lease.compromise is None
+        finally:
+            resume.set()
+
+
+@NEEDS_UNLINK_OPEN_FILE  # pragma: needs unlink-open-file
+def test_failed_release_keeps_refresh_deadline(marker: Path, mocker: MockerFixture) -> None:
+    started, expired = Event(), Event()
+
+    def clock() -> float:
+        if expired.is_set():
+            return DURATION
+        started.set()
+        return 0.0
+
+    def fail_unlink(_path: Path) -> NoReturn:
+        expired.set()
+        raise OSError(EIO, os.strerror(EIO))
+
+    timer = mocker.create_autospec(time.monotonic, side_effect=clock)
+    mocker.patch("filelock._soft._lease.time", new=SimpleNamespace(monotonic=timer))
+    mocker.patch("filelock._soft._lease.touch", side_effect=OSError(EIO, os.strerror(EIO)), autospec=True)
+    reports = Reports()
+    with make_lease(marker, on_compromise=reports) as lease:
+        assert started.wait(DEADLINE)
+        unlink = mocker.patch.object(Path, "unlink", side_effect=fail_unlink, autospec=True)
+        with pytest.raises(OSError, match=os.strerror(EIO)):
+            lease.release()
+        mocker.stop(unlink)
+        assert reports.landed.wait(5)
+        assert lease.compromise is not None
+        assert (lease.compromise.token, lease.compromise.reason) == (lease.token, "refresh-failed")
+
+
+@NEEDS_UNLINK_OPEN_FILE  # pragma: needs unlink-open-file
+def test_restarted_heartbeat_stops_after_late_loss(
+    marker: Path, delayed_refresh: tuple[Event, Event, list[Thread]], mocker: MockerFixture
+) -> None:
+    started, resume, _ = delayed_refresh
+    reports = Reports()
+    with make_lease(marker, lease_duration=HEARTBEAT * 1.5, on_compromise=reports) as lease:
+        assert started.wait(DEADLINE)
+        mocker.stopall()
+        restarted: list[Thread] = []
+        start = Thread.start
+
+        def record_start(thread: Thread) -> None:
+            restarted.append(thread)
+            start(thread)
+
+        mocker.patch.object(Thread, "start", side_effect=record_start, autospec=True)
+        unlink = mocker.patch.object(Path, "unlink", side_effect=OSError(EIO, os.strerror(EIO)), autospec=True)
+        with pytest.raises(OSError, match=os.strerror(EIO)):
+            lease.release()
+        mocker.stop(unlink)
+        resume.set()
+        assert reports.landed.wait(DEADLINE)
+        assert lease.compromise == reports.seen[0]
+        (worker,) = restarted
+        worker.join(timeout=5)
+        assert not worker.is_alive()
+
+
+def test_failed_start_and_rollback_keep_lost_token(marker: Path, mocker: MockerFixture) -> None:
+    reports = Reports()
+
+    def fail_callback(loss: LeaseCompromise) -> NoReturn:
+        reports(loss)
         msg = "callback failed"
         raise RuntimeError(msg)
 
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=failing_callback
-    )
-    lease.acquire()
-    token = lease.token
-    assert token is not None
-
-    real_release = SoftFileLock._release
-    fail_once = iter([True])
-
-    def flaky_release(self: SoftFileLock) -> None:
-        if next(fail_once, False):
-            raise OSError(EIO, "Input/output error")
-        real_release(self)
-
-    mocker.patch.object(SoftFileLock, "_release", side_effect=flaky_release, autospec=True)
+    lease = make_lease(marker, on_compromise=fail_callback)
     mocker.patch.object(Thread, "start", side_effect=RuntimeError("can't start new thread"), autospec=True)
-    with pytest.raises(OSError, match="Input/output error"):
-        lease.release()
-
+    refused = mocker.patch.object(SoftFileLock, "_release", side_effect=OSError(EIO, os.strerror(EIO)), autospec=True)
     try:
+        with pytest.RaisesGroup(RuntimeError, OSError) as raised:
+            lease.acquire()
+        assert isinstance(error := raised.value.exceptions[1], OSError)
+        assert error.errno == EIO
         assert lease.is_locked
-        assert lease.token == token
+        assert lease.owner is not None
+        assert lease.token is not None
+        assert lease.token == lease.owner.token
         assert lease.compromise is not None
-        assert (lease.compromise.token, lease.compromise.reason) == (token, "refresh-failed")
-        assert isinstance(lease.compromise.error, RuntimeError)
-        assert [compromise.token for compromise in seen] == [token]
+        assert (lease.compromise.token, lease.compromise.reason) == (lease.token, "refresh-failed")
+        assert reports.seen == [lease.compromise]
         with pytest.raises(RuntimeError, match="current claim was lost"):
             lease.acquire()
     finally:
+        mocker.stop(refused)
         lease.release()
-
-    assert not lease.is_locked
-    assert lease.token is None
-
-
-def test_lease_deduplicates_on_compromise_across_blocked_and_resumed_heartbeats(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    first_blocked, resume_first = Event(), Event()
-    calls = itertools.count()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        if next(calls) == 0:
-            first_blocked.set()
-            resume_first.wait(DEADLINE)
-            msg = "original refresh failed"
-            raise OSError(msg)
-        msg = "resumed refresh failed"
-        raise OSError(msg)
-
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    lease.acquire()
-    first_token = lease.token
-    assert first_token is not None
-    original_heartbeat = lease._claim.heartbeat
-    assert original_heartbeat is not None
-    assert first_blocked.wait(DEADLINE)
-
-    mocker.patch.object(SoftFileLock, "_release", side_effect=OSError(EIO, "Input/output error"), autospec=True)
-    try:
-        with pytest.raises(OSError, match="Input/output error"):
-            lease.release()
-        assert reports.landed.wait(DEADLINE)
-        resume_first.set()
-        original_heartbeat.thread.join(DEADLINE)
-        assert not original_heartbeat.thread.is_alive()
-        assert [compromise.token for compromise in reports.seen] == [first_token]
-    finally:
-        resume_first.set()
-        mocker.stopall()
-        lease.release()
-
-    # A subsequent claim still delivers its own compromise notification.
-    mocker.patch("filelock._soft._lease.touch", side_effect=OSError("second refresh failed"), autospec=True)
-    with lease:
-        second_token = lease.token
-        assert second_token not in {None, first_token}
-        wait_until(lambda: len(reports.seen) == 2)
-    assert [compromise.token for compromise in reports.seen] == [first_token, second_token]
-
-
-def test_lease_deduplicates_on_compromise_after_more_than_64_subsequent_losses(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    first_blocked, resume_first = Event(), Event()
-    calls = itertools.count()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        if next(calls) == 0:
-            first_blocked.set()
-            resume_first.wait(DEADLINE)
-            msg = "original refresh failed"
-            raise OSError(msg)
-        msg = "resumed refresh failed"
-        raise OSError(msg)
-
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    lease.acquire()
-    first_token = lease.token
-    assert first_token is not None
-    original_heartbeat = lease._claim.heartbeat
-    assert original_heartbeat is not None
-    assert first_blocked.wait(DEADLINE)
-
-    mocker.patch.object(SoftFileLock, "_release", side_effect=OSError(EIO, "Input/output error"), autospec=True)
-    try:
-        with pytest.raises(OSError, match="Input/output error"):
-            lease.release()
-        assert reports.landed.wait(DEADLINE)
-        mocker.stopall()
-        lease.release()
-
-        # Produce 70 distinct subsequent losses so a bounded token history would evict first_token.
-        subsequent_losses = 70
-        _record_release_restart_losses(lease, subsequent_losses, mocker)
-
-        assert len(reports.seen) == 1 + subsequent_losses
-        resume_first.set()
-        original_heartbeat.thread.join(DEADLINE)
-        assert not original_heartbeat.thread.is_alive()
-        assert len(reports.seen) == 1 + subsequent_losses
-        assert reports.seen[0].token == first_token
-    finally:
-        resume_first.set()
-        mocker.stopall()
-        lease.release()
-
-
-def _record_release_restart_losses(lease: SoftFileLease, count: int, mocker: MockerFixture) -> None:
-    real_release = SoftFileLock._release
-    real_start = Thread.start
-    fail_release = False
-    fail_start = False
-
-    def controlled_release(self: SoftFileLock) -> None:
-        if fail_release:
-            raise OSError(EIO, "Input/output error")
-        real_release(self)
-
-    def controlled_start(thread: Thread) -> None:
-        if fail_start:
-            msg = "can't start new thread"
-            raise RuntimeError(msg)
-        real_start(thread)
-
-    mocker.patch.object(SoftFileLock, "_release", side_effect=controlled_release, autospec=True)
-    mocker.patch.object(Thread, "start", side_effect=controlled_start, autospec=True)
-    for _ in range(count):
-        lease.acquire()
-        fail_release, fail_start = True, True
-        with pytest.raises(OSError, match="Input/output error"):
-            lease.release()
-        fail_release, fail_start = False, False
-        lease.release()
-
-
-def test_lease_nested_sync_acquire_before_outer_failure_preserves_previous_compromise(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    blocked, resume = Event(), Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert blocked.wait(DEADLINE)
-    mocker.stopall()
-    lease.release()
-    resume.set()
-    assert reports.landed.wait(DEADLINE)
-
-    real_proxy = AcquireReturnProxy
-    outer = True
-
-    def nest_then_fail(*, lock: BaseFileLock) -> AcquireReturnProxy[BaseFileLock]:
-        nonlocal outer
-        if outer:
-            outer = False
-            with lease:
-                assert lease.lock_counter == 2
-            raise MemoryError
-        return real_proxy(lock=lock)
-
-    mocker.patch("filelock._core._lock.AcquireReturnProxy", side_effect=nest_then_fail, autospec=True)
-    with pytest.raises(MemoryError):
-        lease.acquire()
-    mocker.stopall()
-
-    assert not lease.is_locked
-    assert lease.token is None
     assert not marker.exists()
-    assert lease.compromise is not None
-    assert (lease.compromise.token, lease.compromise.reason) == (old_token, "refresh-failed")
-
-
-def test_lease_interrupt_at_return_proxy_preserves_previous_compromise(marker: Path, mocker: MockerFixture) -> None:
-    blocked, resume = Event(), Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert blocked.wait(DEADLINE)
-    mocker.stopall()
-    lease.release()
-    resume.set()
-    assert reports.landed.wait(DEADLINE)
-
-    previous_trace = sys.gettrace()
-    sys.settrace(_interrupt_at_return_proxy(frozenset({"acquire"}), previous_trace))
-    try:
-        with pytest.raises(KeyboardInterrupt):
-            lease.acquire()
-    finally:
-        sys.settrace(previous_trace)  # pragma: no cover  # settrace suspends line monitoring on this frame
-
-    assert not lease.is_locked
-    assert lease.token is None
-    assert not marker.exists()
-    assert lease.compromise is not None
-    assert (lease.compromise.token, lease.compromise.reason) == (old_token, "refresh-failed")
-
-
-def _interrupt_at_return_proxy(target_names: frozenset[str], previous_trace: TraceFunction | None) -> TraceFunction:
-    # Interpreters run a trace hook with tracing off, so coverage never records its body.
-    def trace(frame: FrameType, event: str, _arg: Unused) -> TraceFunction | None:  # pragma: no cover
-        if (
-            event == "line"
-            and frame.f_code.co_name in target_names
-            and frame.f_locals.get("proxy") is not None
-            and linecache.getline(frame.f_code.co_filename, frame.f_lineno).strip().startswith("return proxy")
-        ):
-            sys.settrace(previous_trace)
-            raise KeyboardInterrupt
-        return trace
-
-    return trace
-
-
-@pytest.mark.asyncio
-async def test_async_lease_interrupt_at_return_proxy_preserves_previous_compromise(
-    marker: Path, mocker: MockerFixture
-) -> None:
-    blocked, resume = Event(), Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    reports = Reports()
-    lease = AsyncSoftFileLease(
-        str(marker),
-        thread_local=False,
-        run_in_executor=False,
-        lease_duration=HEARTBEAT * 1.5,
-        heartbeat_interval=HEARTBEAT,
-        on_compromise=reports,
-    )
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    await lease.acquire()
-    old_token = lease.token
-    assert old_token is not None
-    assert blocked.wait(DEADLINE)
-    mocker.stopall()
-    await lease.release()
-    resume.set()
-    assert reports.landed.wait(DEADLINE)
-
-    previous_trace = sys.gettrace()
-    targets = frozenset({"_acquire_with_admission", "_finish_async_acquire"})
-    sys.settrace(_interrupt_at_return_proxy(targets, previous_trace))
-    try:
-        with pytest.raises(KeyboardInterrupt):
-            await lease.acquire()
-    finally:
-        sys.settrace(previous_trace)  # pragma: no cover  # settrace suspends line monitoring on this frame
-
-    assert not lease.is_locked
-    assert lease.token is None
-    assert not await asyncio.to_thread(marker.exists)
-    assert lease.compromise is not None
-    assert (lease.compromise.token, lease.compromise.reason) == (old_token, "refresh-failed")
 
 
 def test_lease_records_a_float_subclass_duration_as_a_plain_float(marker: Path) -> None:

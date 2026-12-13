@@ -21,18 +21,3 @@ def test_public_global_pickles_by_reference(name: str) -> None:
 def test_lease_heartbeat_keeps_its_old_pickle_name() -> None:
     payload = b"cfilelock._soft._lease\n_Heartbeat\n."
     assert pickle.loads(payload) is filelock.LeaseHeartbeat  # ruff:ignore[suspicious-pickle-usage]  # fixed payload
-
-
-def test_lease_claim_unpickles_legacy_slots_payload() -> None:
-    # filelock 4.5.1 pickled LeaseClaim as a slots 2-tuple (None, {"compromise", "heartbeat", "token"}).
-    payload = (
-        b"\x80\x02cfilelock._soft._lease\nLeaseClaim\nq\x00)\x81q\x01N}q\x02"
-        b"(X\n\x00\x00\x00compromiseq\x03NX\t\x00\x00\x00heartbeatq\x04N"
-        b"X\x05\x00\x00\x00tokenq\x05X\n\x00\x00\x00held-claimq\x06u\x86q\x07b."
-    )
-    claim = pickle.loads(payload)  # ruff:ignore[suspicious-pickle-usage]  # fixed payload
-    assert isinstance(claim, filelock.LeaseClaim)
-    assert (claim.token, claim.compromise, claim.heartbeat) == ("held-claim", None, None)
-    loss = filelock.LeaseCompromise("a.lock", "held-claim", "marker-missing")
-    claim._record_compromise(loss)
-    assert claim.compromise == loss

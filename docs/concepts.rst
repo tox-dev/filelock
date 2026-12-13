@@ -754,8 +754,10 @@ claim by age, a strict lock needs no liveness guess; a claim it cannot read with
 :class:`SoftFileLockProtocolError <filelock.SoftFileLockProtocolError>` rather than reclaiming it.
 
 A :class:`SoftFileLease <filelock.SoftFileLease>` can expire while its holder is still working. If the heartbeat
-detects a lost claim, it calls ``on_compromise``. Further acquires on that instance raise ``RuntimeError`` until the
-holder releases it. If release discovers the loss, it records ``compromise`` after the work ends.
+detects a lost claim, it calls ``on_compromise``. Further acquires raise ``RuntimeError`` until the holder releases that
+claim. A heartbeat that finishes late can still call back with the old token. Each claim has its own loss record, so
+the callback cannot overwrite a newer claim's ``compromise``. A failed acquire leaves the previous record in place
+unless rollback leaves the new claim held.
 
 The :attr:`token <filelock.SoftFileLease.token>` identifies the claim. It does **not** fence the protected resource.
 A paused holder can resume and write after another process takes the lease. Fencing requires a linearizable resource

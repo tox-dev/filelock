@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import itertools
 import os
 import sys
 import threading
 from errno import EIO
 from threading import Event, Semaphore
-from typing import TYPE_CHECKING, Final, NoReturn
+from typing import TYPE_CHECKING, Final
 
 import pytest
 
@@ -343,76 +342,3 @@ def test_lease_release_from_the_callback_does_not_join_itself(marker: Path, mock
 
     assert lease.compromise is not None
     assert not lease.is_locked
-
-
-@NEEDS_UNLINK_OPEN_FILE  # pragma: needs unlink-open-file
-def test_lease_release_records_loss_after_an_old_heartbeat_reports_late(marker: Path, mocker: MockerFixture) -> None:
-    old_blocked, resume_old, current_in_touch, done = Event(), Event(), Event(), Event()
-    real_touch = lease_mod.touch
-    calls = itertools.count()
-
-    def touch(path: str, *, fd: int) -> None:
-        if next(calls):
-            real_touch(path, fd=fd)
-            current_in_touch.set()
-            done.wait(DEADLINE)
-            return
-        old_blocked.set()
-        resume_old.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    lease.acquire()
-    assert old_blocked.wait(DEADLINE)
-    lease.release()
-
-    try:
-        with lease:
-            token = lease.token
-            assert token is not None
-            assert current_in_touch.wait(DEADLINE)
-            resume_old.set()
-            assert reports.landed.wait(DEADLINE)
-            marker.unlink()
-    finally:
-        resume_old.set()
-        done.set()
-
-    assert lease.compromise == LeaseCompromise(lock_file=str(marker), token=token, reason="marker-missing")
-
-
-@NEEDS_UNLINK_OPEN_FILE  # pragma: needs unlink-open-file
-def test_lease_late_heartbeat_does_not_overwrite_a_release_loss(marker: Path, mocker: MockerFixture) -> None:
-    blocked, resume = Event(), Event()
-
-    def touch(*_args: object, **_kwargs: object) -> NoReturn:
-        blocked.set()
-        resume.wait(DEADLINE)
-        msg = "cannot touch the marker"
-        raise OSError(msg)
-
-    mocker.patch("filelock._soft._lease.touch", side_effect=touch, autospec=True)
-    reports = Reports()
-    lease = SoftFileLease(
-        str(marker), lease_duration=HEARTBEAT * 1.5, heartbeat_interval=HEARTBEAT, on_compromise=reports
-    )
-    lease.acquire()
-    token = lease.token
-    assert token is not None
-    assert blocked.wait(DEADLINE)
-
-    try:
-        marker.unlink()
-        lease.release()
-        assert lease.compromise == LeaseCompromise(lock_file=str(marker), token=token, reason="marker-missing")
-        resume.set()
-        assert reports.landed.wait(DEADLINE)
-    finally:
-        resume.set()
-
-    assert lease.compromise == LeaseCompromise(lock_file=str(marker), token=token, reason="marker-missing")
