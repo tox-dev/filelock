@@ -6,6 +6,24 @@
 
 .. towncrier release notes start
 
+.. _release-4-5-3:
+
+********************
+ 4.5.3 (2026-12-13)
+********************
+
+.. _release-4-5-3-fixed:
+
+Fixed
+=====
+
+- On big-endian PowerPC64 Linux, :class:`~filelock.SoftFileLock` can now reclaim stale locks when the kernel and
+  filesystem support atomic file exchange (:pr:`1205`) by :user:`gaborbernat`. (:pr:`1204`)
+- :class:`~filelock.SoftFileLease` and :class:`~filelock.AsyncSoftFileLease` keep late heartbeat failures with the claim
+  that lost renewal. A failed acquire restores the previous loss record if rollback succeeds. If release fails and
+  leaves the marker held, the lease keeps its token and resumes renewal or reports ``refresh-failed`` (:pr:`1206`) by
+  :user:`cosmoh8sgrass` and :user:`gaborbernat`.
+
 .. _release-4-5-2:
 
 ********************

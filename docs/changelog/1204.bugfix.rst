@@ -1,2 +1,0 @@
-On big-endian PowerPC64 Linux, :class:`~filelock.SoftFileLock` can now reclaim stale locks when the
-kernel and filesystem support atomic file exchange.
