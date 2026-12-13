@@ -52,6 +52,19 @@ def test_break_marker_pid(record: str, expected: int | None) -> None:
     assert break_marker_pid(record) == expected
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="renameat2 is a Linux system call")
+@pytest.mark.parametrize("machine", ["armv6l", "armv7l", "armv8l"])
+def test_renameat2_uses_the_arm_eabi_number(mocker: MockerFixture, machine: str) -> None:  # pragma: linux cover
+    # 32-bit ARM Linux reports armv<N>l, and every EABI build numbers renameat2 382; no system call is issued.
+    mocker.patch("platform.machine", autospec=True, return_value=machine)
+    libc = pytest.importorskip("ctypes").CDLL(None, use_errno=True)
+    syscall = mocker.patch.object(libc, "syscall", autospec=True, return_value=0)
+    renameat2 = filelock._filesystem._exchange._renameat2(libc)
+    assert renameat2 is not None, f"no renameat2 on {machine}, so a stale lock is never reclaimed"
+    assert renameat2(b"source", b"target", 2) == 0
+    assert syscall.call_args.args[0].value == 382
+
+
 @NEEDS_STALE_RECLAIM
 def test_break_lock_file_unlinks_a_dead_holders_marker(stale_lock: Path) -> None:
     with SoftFileLock(stale_lock, timeout=1):
