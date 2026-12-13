@@ -17,7 +17,7 @@ from concurrent.futures import Future as ConcurrentFuture
 from dataclasses import dataclass
 from threading import Lock
 from typing import TYPE_CHECKING, Final, Literal
-from weakref import WeakKeyDictionary
+from weakref import WeakKeyDictionary, ref
 
 from filelock._core import Timeout, fork_transition, resolve_read_write_timeout
 
@@ -58,8 +58,9 @@ class _TaskOwners:
     def __init__(self) -> None:
         self._lock: Final[Lock] = Lock()
         self._mode: Literal["read", "write"] | None = None
+        # A finished task's result can be the acquire proxy, which would keep a dropped lock from being finalized.
         self._holds: dict[
-            asyncio.Task[object], _TaskHold  # simplint: ignore[imprecise-annotation]  # task results vary
+            ref[asyncio.Task[object]], _TaskHold  # simplint: ignore[imprecise-annotation]  # task results vary
         ] = {}
         self._transitioning = False
         self._entering_via: Hashable | None = None
@@ -117,7 +118,7 @@ class _TaskOwners:
         except BaseException:
             self._finish_transition(mode=None)
             raise
-        self._finish_transition(mode=mode, holds={task: _TaskHold(depths={via: 1})})
+        self._finish_transition(mode=mode, holds={ref(task): _TaskHold(loop=task.get_loop(), depths={via: 1})})
         await check_after_enter()
 
     def _admit(  # ruff:ignore[too-many-parameters]  # the acquire's state, passed through under the table lock
@@ -137,7 +138,7 @@ class _TaskOwners:
                 self._holds.clear()
                 self._mode = None
                 self._notify()
-            if (hold := self._holds.get(task)) is not None:
+            if (hold := self._holds.get(ref(task))) is not None:
                 if self._mode != mode:
                     msg = (
                         f"Cannot acquire {mode} lock on {lock_file}: already holding a "
@@ -149,7 +150,7 @@ class _TaskOwners:
                 return "held"
             if not self._transitioning:
                 if mode == "read" and self._mode == "read" and not self._write_queue:
-                    self._holds[task] = _TaskHold(depths={via: 1})
+                    self._holds[ref(task)] = _TaskHold(loop=task.get_loop(), depths={via: 1})
                     return "held"
                 if not self._holds and next(iter(self._write_queue), task) is task:
                     self._transitioning, self._mode, self._entering_via = True, mode, via
@@ -185,14 +186,14 @@ class _TaskOwners:
         self,
         *,
         mode: Literal["read", "write"] | None,
-        holds: dict[asyncio.Task[object], _TaskHold]  # simplint: ignore[imprecise-annotation]  # task results vary
+        holds: dict[ref[asyncio.Task[object]], _TaskHold]  # simplint: ignore[imprecise-annotation]  # task results vary
         | None = None,
     ) -> None:
         with self._lock:
             self._transitioning, self._mode, self._entering_via = False, mode, None
             if mode is not None and holds:
                 for task, hold in holds.items():
-                    self._holds.setdefault(task, _TaskHold(depths={})).depths.update(hold.depths)
+                    self._holds.setdefault(task, _TaskHold(loop=hold.loop, depths={})).depths.update(hold.depths)
             self._notify()
 
     def wake_via(self, via: Hashable) -> None:
@@ -214,7 +215,7 @@ class _TaskOwners:
         leave: Callable[[], asyncio.Future[BackendOutcome[None]]],
         still_held: Callable[[], bool],
     ) -> None:
-        task = _current_task()
+        task = ref(_current_task())
         with self._lock:
             if (hold := self._holds.get(task)) is None or via not in hold.depths:
                 if force:
@@ -286,7 +287,7 @@ class _TaskOwners:
     ) -> (
         tuple[
             Literal["read", "write"] | None,
-            dict[asyncio.Task[object], _TaskHold],  # simplint: ignore[imprecise-annotation]  # task results vary
+            dict[ref[asyncio.Task[object]], _TaskHold],  # simplint: ignore[imprecise-annotation]  # task results vary
         ]
         | ConcurrentFuture[None]
     ):
@@ -305,7 +306,7 @@ class _TaskOwners:
                 dropped = {}
                 for task, hold in list(self._holds.items()):
                     if (count := hold.depths.pop(via, None)) is not None:
-                        dropped[task] = _TaskHold(depths={via: count})
+                        dropped[task] = _TaskHold(loop=hold.loop, depths={via: count})
                         if not hold.depths:
                             del self._holds[task]
             if self._holds and via is not None:
@@ -319,7 +320,7 @@ class _TaskOwners:
         if not self._lock.acquire(blocking=False):
             return False
         try:
-            if self._transitioning or any(task.get_loop().is_running() for task in self._holds):
+            if self._transitioning or any(hold.loop.is_running() for hold in self._holds.values()):
                 return False
             # A new reader must take its own backend level once exit cleanup has claimed the old one.
             self._mode = None
@@ -339,6 +340,7 @@ def _current_task() -> asyncio.Task[object]:  # simplint: ignore[imprecise-annot
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _TaskHold:
+    loop: asyncio.AbstractEventLoop
     depths: dict[Hashable, int]
 
 

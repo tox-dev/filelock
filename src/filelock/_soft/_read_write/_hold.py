@@ -9,11 +9,14 @@ if TYPE_CHECKING:
 
 __spec__ = cast("ModuleSpec", __spec__)
 
-__lazy_modules__ = ["filelock", "threading", f"{__spec__.parent}._heartbeat"]
+__lazy_modules__ = ["contextlib", "filelock", "threading", "weakref", f"{__spec__.parent}._heartbeat"]
 
+import os
 import threading
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, TypeVar
+from contextlib import suppress
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Final, TypeVar
+from weakref import WeakMethod, finalize
 
 from filelock import AcquireReturnProxy, LeaseCompromise
 
@@ -79,6 +82,9 @@ class HoldLifecycle:
 
     def _start_hold(self, participant: Participant, holder: int) -> None:
         stop_event = threading.Event()
+        # A strong reference from the worker would keep a dropped lock from being finalized. The bound method keeps the
+        # lock alive during one refresh, so no finalizer withdraws the participant meanwhile.
+        refresh_hold: Final[WeakMethod[Callable[[Hold], bool]]] = WeakMethod(self._refresh_hold)
         hold = Hold(
             level=1,
             mode=participant.mode,
@@ -86,7 +92,7 @@ class HoldLifecycle:
             read_depths={holder: 1} if participant.mode == "read" else {},
             participant=participant,
             heartbeat_thread=HeartbeatThread(
-                refresh=lambda: hold.refresh(self, self._report_compromise),
+                refresh=lambda: (refresh := refresh_hold()) is not None and refresh(hold),
                 interval=self.heartbeat_interval,
                 stop_event=stop_event,
                 name=f"filelock-heartbeat-{id(self):x}",
@@ -107,9 +113,16 @@ class HoldLifecycle:
                 except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # clear the slot below and re-raise
                     self._hold = None
                     start_error = error
+                else:
+                    # Weak references are cleared first, so the singleton cache cannot hand out the dropped lock.
+                    hold.finalizer = finalize(self, hold.abandon, os.getpid())
+                    hold.finalizer.atexit = False
         if start_error is not None:
             participant.leave()
             raise start_error
+
+    def _refresh_hold(self, hold: Hold) -> bool:
+        return hold.refresh(self, self._report_compromise)
 
     def _report_compromise(self, hold: Hold, reason: CompromiseReason, error: Exception | None) -> None:
         # A late heartbeat can finish after another acquisition.
@@ -137,6 +150,7 @@ class Hold:
     heartbeat_thread: HeartbeatThread
     heartbeat_stop: threading.Event
     last_refresh: float
+    finalizer: finalize[[int], HoldLifecycle] = field(init=False)
 
     def refresh(
         self,
@@ -211,7 +225,18 @@ class Hold:
             )
             raise RuntimeError(msg)
 
+    def abandon(self, creator_pid: int) -> None:
+        if os.getpid() != creator_pid:  # pragma: forked child
+            return
+        # A collection can run this on the heartbeat thread while that thread holds the event's lock.
+        if self.heartbeat_thread is not threading.current_thread():
+            self.heartbeat_stop.set()
+        # A finalizer cannot report a cleanup failure to the caller who dropped the lock.
+        with suppress(Exception):
+            self.participant.leave()
+
     def withdraw(self, heartbeat_interval: float) -> None:
+        self.finalizer.detach()
         # A compromise callback can release its own hold from the heartbeat thread.
         self.heartbeat_stop.set()
         try:
