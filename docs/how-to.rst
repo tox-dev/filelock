@@ -1251,8 +1251,15 @@ The heartbeat refreshes the lease marker while work runs. A peer can take the ma
 ``lease_duration`` seconds on its own monotonic clock. A peer on the same host can reclaim a lease or
 ``MarkerSoftFileLock`` immediately if the owner has died.
 
-The heartbeat calls ``on_compromise`` when it detects a lost claim. Release can also record the loss in
-:attr:`compromise <filelock.SoftFileLease.compromise>` after work ends. An expired holder can continue writing.
+The heartbeat calls ``on_compromise`` when it detects a lost claim. A slow refresh can finish after you release and
+reacquire the lease. Compare the callback's token with the token you saved when work began. A late callback cannot
+change :attr:`compromise <filelock.SoftFileLease.compromise>` for a newer claim.
+
+If ``release()`` raises and ``is_locked`` is still true, retry the release. The lease keeps its token and tries to
+restart renewal unless it already detected a loss. If the restart fails, the releasing thread calls ``on_compromise``
+with ``refresh-failed`` and the original release error still reaches the caller.
+
+An expired holder can continue writing.
 The :attr:`token <filelock.SoftFileLease.token>` identifies the claim. To reject stale writes, the resource must
 atomically check a generation it controls.
 

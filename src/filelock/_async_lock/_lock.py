@@ -279,6 +279,7 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
                 return proxy
             # A canceled provisional acquire must finish rollback before another caller can claim its descriptor.
             canonical_path = await self._off_loop(self._resolve_lock_path)
+            previous_claim = self._context.lease_claim
             self._async_context.rollback_tried = False
             try:
                 self._context.lock_counter = 1
@@ -298,6 +299,8 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
                     if not self._async_context.rollback_tried:
                         await self._rollback_failed_acquire_async(error)
                 finally:
+                    if not self.is_locked:
+                        self._context.lease_claim = previous_claim
                     self._reconcile_failed_acquire(canonical_path, levels_before=0)
                 raise
 

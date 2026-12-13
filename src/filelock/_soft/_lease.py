@@ -27,7 +27,7 @@ import time
 from contextlib import suppress
 from dataclasses import dataclass
 from math import isfinite
-from threading import Event, Thread, current_thread
+from threading import Event, RLock, Thread, current_thread
 from typing import TYPE_CHECKING, Final, Literal
 from weakref import WeakMethod
 
@@ -86,8 +86,9 @@ class SoftFileLease(MarkerSoftFileLock):
         :param lease_duration: seconds an unchanged claim must be observed before takeover. All peers must agree.
         :param heartbeat_interval: seconds between refreshes. Defaults to a third of the lease duration. Must be shorter
             than the lease duration and at most :data:`threading.TIMEOUT_MAX`.
-        :param on_compromise: called by the heartbeat thread when the claim is lost. With thread-local locks, signal the
-            acquiring thread to release its hold.
+        :param on_compromise: called at most once per claim by the heartbeat thread, or by the releasing thread if it
+            cannot restart renewal after a failed release. A delayed callback can name an earlier token. With
+            thread-local locks, signal the acquiring thread to release its hold.
         :param kwargs: options accepted by :class:`~filelock.BaseFileLock`.
         """
         # A float subclass may write a repr the marker parser cannot read back.
@@ -105,6 +106,7 @@ class SoftFileLease(MarkerSoftFileLock):
         self._lease_duration = lease_duration
         self._heartbeat_interval = heartbeat_interval
         self._on_compromise = on_compromise
+        self._report_lock = RLock()
         # Concurrent threads must start with the same shared claim.
         if not self.is_thread_local():
             self._context.lease_claim = LeaseClaim()
@@ -130,8 +132,9 @@ class SoftFileLease(MarkerSoftFileLock):
     @property
     def compromise(self) -> LeaseCompromise | None:
         """
-        The last claim loss, or ``None``. The value survives release until the next acquire. Release may detect a loss
-        before the heartbeat does. Only the heartbeat calls ``on_compromise``. Release a lost claim before reacquiring.
+        The first loss detected for the latest claim, or ``None``. The value survives release until the next successful
+        acquire. Release can detect a missing or replaced marker without calling back. Release a lost claim before
+        reacquiring.
         """
         return self._claim.compromise
 
@@ -154,38 +157,20 @@ class SoftFileLease(MarkerSoftFileLock):
 
     @override
     def _acquire(self) -> None:
-        claim = self._claim
-        self._stop_heartbeat()  # no earlier claim's heartbeat outlives the acquisition of the next one
-        # The marker write needs the token before acquisition commits.
+        # A blocked heartbeat can outlive release. It must keep writing to its original claim.
+        previous = self._context.lease_claim
+        claim = _RenewingClaim()
         claim.token = token = secrets.token_hex(16)
-        claim.compromise = None
-        try:
-            super()._acquire()
-        except BaseException:
-            claim.token = None
-            raise
-        # The heartbeat thread cannot read the acquiring thread's local claim.
+        self._context.lease_claim = claim
+        super()._acquire()
         if (fd := self._context.lock_file_fd) is not None and (
             identity := self._context.lock_file_fd_identity
         ) is not None:
             self._start_heartbeat(claim, fd, identity, token)
         else:
-            claim.token = None
+            self._context.lease_claim = previous
 
-    def _stop_heartbeat(self) -> None:
-        claim = self._claim
-        if (heartbeat := claim.heartbeat) is None:
-            return
-        claim.heartbeat = None
-        # A finalizer can run on this heartbeat thread while it holds the event's lock.
-        if heartbeat.thread is current_thread():
-            return
-        heartbeat.stop.set()
-        # A frozen daemon cannot finish a join during interpreter shutdown.
-        if heartbeat.thread.ident is not None and not sys.is_finalizing():
-            heartbeat.thread.join(timeout=self._heartbeat_interval)
-
-    def _start_heartbeat(self, claim: LeaseClaim, fd: int, identity: tuple[int, int], token: str) -> None:
+    def _start_heartbeat(self, claim: _RenewingClaim, fd: int, identity: tuple[int, int], token: str) -> None:
         # An old heartbeat must never adopt a new hold's stop event.
         stop: Final[Event] = Event()
         loop: Final[_RefreshLoop] = _RefreshLoop(
@@ -207,15 +192,20 @@ class SoftFileLease(MarkerSoftFileLock):
 
     def _report_compromise(
         self,
-        claim: LeaseClaim,
+        claim: _RenewingClaim,
         reason: CompromiseReason,
-        error: OSError | None,
+        error: Exception | None,
         token: str,
     ) -> None:
-        # The heartbeat must report to the acquiring thread's claim, even if release has since cleared its token.
-        claim.compromise = LeaseCompromise(lock_file=self.lock_file, token=token, reason=reason, error=error)
+        loss = LeaseCompromise(lock_file=self.lock_file, token=token, reason=reason, error=error)
+        # A failed release can restart renewal while the original heartbeat is still in a filesystem call.
+        with self._report_lock:
+            if claim.notified:
+                return
+            claim.notified = True
+            claim.compromise = claim.compromise or loss
         if self._on_compromise is not None:
-            self._on_compromise(claim.compromise)
+            self._on_compromise(loss)
 
     @override
     def _raise_if_hold_unusable(self) -> None:
@@ -233,8 +223,27 @@ class SoftFileLease(MarkerSoftFileLock):
         self._stop_heartbeat()
         if sys.platform != "win32":  # pragma: win32 no cover
             self._record_unreported_loss()
-        self._claim.token = None
-        super()._release()
+        claim = self._claim
+        try:
+            super()._release()
+        finally:
+            if (fd := self._context.lock_file_fd) is None:
+                claim.token = None
+            else:
+                self._resume_heartbeat(claim, fd)
+
+    def _stop_heartbeat(self) -> None:
+        claim = self._claim
+        if (heartbeat := claim.heartbeat) is None:
+            return
+        claim.heartbeat = None
+        # A finalizer can run on this heartbeat thread while it holds the event's lock.
+        if heartbeat.thread is current_thread():
+            return
+        heartbeat.stop.set()
+        # A frozen daemon cannot finish a join during interpreter shutdown.
+        if heartbeat.thread.ident is not None and not sys.is_finalizing():
+            heartbeat.thread.join(timeout=self._heartbeat_interval)
 
     def _record_unreported_loss(self) -> None:  # pragma: win32 no cover
         if (
@@ -264,7 +273,9 @@ class SoftFileLease(MarkerSoftFileLock):
                 with suppress(FileNotFoundError):
                     if os.path.samestat(os.lstat(self._lock_path), held):
                         return
-            self._claim.compromise = LeaseCompromise(lock_file=self.lock_file, token=token, reason=reason)
+            with self._report_lock:
+                if self._claim.compromise is None:
+                    self._claim.compromise = LeaseCompromise(lock_file=self.lock_file, token=token, reason=reason)
 
     def _marker_has_break_name(self, held: os.stat_result) -> bool:  # pragma: win32 no cover
         # A contender keeps the original inode under its break name until it commits or rolls back.
@@ -276,6 +287,20 @@ class SoftFileLease(MarkerSoftFileLock):
                         if os.path.samestat(name.stat(follow_symlinks=False), held):
                             return True
         return False
+
+    def _resume_heartbeat(self, claim: LeaseClaim, fd: int) -> None:
+        if (
+            isinstance(claim, _RenewingClaim)
+            and claim.compromise is None
+            and (token := claim.token) is not None
+            and (identity := self._context.lock_file_fd_identity) is not None
+        ):
+            try:
+                self._start_heartbeat(claim, fd, identity, token)
+            except (RuntimeError, OSError, MemoryError) as error:
+                # A callback failure must not mask the error that prevented release.
+                with suppress(Exception):
+                    self._report_compromise(claim, "refresh-failed", error, token)
 
     @override
     def _reset_after_fork_in_child(self) -> None:  # pragma: forked child
@@ -323,32 +348,11 @@ class SoftFileLease(MarkerSoftFileLock):
         return None
 
 
-class LeaseClaim:
-    """
-    State of a soft lease in one lock context.
-
-    :ivar token: identity written to the marker for the current claim, or None
-    :ivar compromise: why the claim was lost, or None
-    :ivar heartbeat: active refresh thread and stop event, or None
-    """
-
-    __slots__ = ("compromise", "heartbeat", "token")
-
-    token: str | None
-    compromise: LeaseCompromise | None
-    heartbeat: LeaseHeartbeat | None
-
-    def __init__(self) -> None:
-        self.token = None
-        self.compromise = None
-        self.heartbeat = None
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _RefreshLoop:
-    report: WeakMethod[Callable[[LeaseClaim, CompromiseReason, OSError | None, str], None]]
+    report: WeakMethod[Callable[[_RenewingClaim, CompromiseReason, OSError | None, str], None]]
     lock_file: str
-    claim: LeaseClaim
+    claim: _RenewingClaim
     fd: int
     identity: tuple[int, int]
     token: str
@@ -357,21 +361,24 @@ class _RefreshLoop:
     duration: float
 
     def run(self) -> None:
-        # Transient filesystem errors matter once the claim could expire before the next refresh.
-        last_success, missing = time.monotonic(), False
-        while not self.stop.wait(self.interval) and self.claim.token == self.token:
+        # Restarting a heartbeat after a failed release must not extend the claim's expiry.
+        claim = self.claim
+        if claim.last_success is None:
+            claim.last_success = time.monotonic()
+        missing = False
+        while not self.stop.wait(self.interval) and claim.token == self.token and claim.compromise is None:
             outcome, error = self._refresh()
             if outcome == "ok":
-                last_success, missing = time.monotonic(), False
+                claim.last_success, missing = time.monotonic(), False
                 continue
             # A competing break may briefly exchange the marker aside before restoring it.
             if outcome in {"marker-missing", "owner-changed"} and not missing:
                 missing = True
                 continue
-            if outcome == "transient" and time.monotonic() - last_success < self.duration - self.interval:
+            if outcome == "transient" and time.monotonic() - claim.last_success < self.duration - self.interval:
                 continue
             if (report := self.report()) is not None:
-                report(self.claim, "refresh-failed" if outcome == "transient" else outcome, error, self.token)
+                report(claim, "refresh-failed" if outcome == "transient" else outcome, error, self.token)
             return
 
     def _refresh(self) -> tuple[_RefreshOutcome, OSError | None]:
@@ -431,6 +438,36 @@ def _parent_is_missing(path: str) -> bool:
     except FileNotFoundError:
         return True
     return False
+
+
+class LeaseClaim:
+    """
+    State of a soft lease in one lock context.
+
+    :ivar token: identity written to the marker for the current claim, or None
+    :ivar compromise: why the claim was lost, or None
+    :ivar heartbeat: active refresh thread and stop event, or None
+    """
+
+    __slots__ = ("compromise", "heartbeat", "token")
+
+    token: str | None
+    compromise: LeaseCompromise | None
+    heartbeat: LeaseHeartbeat | None
+
+    def __init__(self) -> None:
+        self.token = None
+        self.compromise = None
+        self.heartbeat = None
+
+
+class _RenewingClaim(LeaseClaim):
+    __slots__ = ("last_success", "notified")
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.last_success: float | None = None
+        self.notified = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

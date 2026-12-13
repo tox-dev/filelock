@@ -186,6 +186,7 @@ class BaseFileLock(LockAcquisition, contextlib.ContextDecorator, metaclass=FileL
             canonical_path = self._resolve_lock_path()
             # A local reference to the record would create a cycle through this frame.
             depth = len(state.in_flight)
+            previous_claim = state.lease_claim
             previous_frame = state.acquiring
             levels_before: int | None = None
             try:  # ruff:ignore[too-many-statements-in-try-clause]  # each counted acquire step needs the same rollback
@@ -201,6 +202,8 @@ class BaseFileLock(LockAcquisition, contextlib.ContextDecorator, metaclass=FileL
                 try:
                     self._undo_in_flight_acquire(canonical_path, depth, levels_before, error)
                 finally:
+                    if not self.is_locked:
+                        state.lease_claim = previous_claim
                     del state.in_flight[depth:]
                     state.acquiring = previous_frame
                 raise
