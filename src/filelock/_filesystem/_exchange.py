@@ -140,6 +140,7 @@ def _renameat2(libc: ctypes.CDLL) -> Callable[[bytes, bytes, int], int] | None: 
         "aarch64": 276,
         "riscv64": 276,
         "loongarch64": 276,
+        "ppc64": 357,
         "ppc64le": 357,
         "s390x": 347,
     }
