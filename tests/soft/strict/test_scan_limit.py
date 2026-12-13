@@ -26,9 +26,10 @@ from .claim_records import private_claim_path, write_foreign_claim
 pytestmark: Final[pytest.MarkDecorator] = pytest.mark.requires_hard_links
 
 
-def test_strict_soft_claim_flood_counts_as_contention(initialized_lock_path: Path) -> None:
+def test_strict_soft_claim_flood_counts_as_contention(initialized_lock_path: Path, mocker: MockerFixture) -> None:
+    mocker.patch.object(type(LIMITS), "claims", 2)
     claims = Path(f"{initialized_lock_path}.filelock") / "claims"
-    for index in range(1024):
+    for index in range(LIMITS.claims):
         write_foreign_claim(claims, f"{index:032x}")
     (claims / f"held-v1-{'f' * 32}.claim").write_bytes(b"broken")
 

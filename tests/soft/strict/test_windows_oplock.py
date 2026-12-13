@@ -80,13 +80,12 @@ def test_strict_soft_claim_publication_oplock_keeps_deadline(  # pragma: win32 c
     finally:
         close_holders()
 
-    def acquire_again() -> None:
-        # A withdrawal deferred past the deadline finishes only once the reader leaves.
-        with lock.acquire(timeout=1):
-            assert lock.is_locked
-
-    finished, error = call_within(acquire_again, 2)
-    assert (finished, error, lock.claims) == (True, None, ())
+    # A withdrawal deferred past the deadline finishes only once the reader leaves.
+    retry_started = time.perf_counter()
+    with lock.acquire(timeout=1):
+        assert time.perf_counter() - retry_started < 2
+        assert lock.is_locked
+    assert lock.claims == ()
 
 
 @pytest.mark.skipif(os.name != "nt", reason="oplocks exist only on Windows")
