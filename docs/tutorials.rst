@@ -238,16 +238,17 @@ should keep serving everything else. Use the async variants with ``async with``:
 
     from filelock import AsyncFileLock
 
-    lock = AsyncFileLock("cache/.locks/models/bert-base/a1b2c3.lock")
-
 
     async def fetch_once(url: str) -> bytes:
-        async with lock:
+        async with AsyncFileLock("cache/.locks/models/bert-base/a1b2c3.lock"):
             blob = Path("cache/models/bert-base/a1b2c3.bin")
             if not blob.exists():
                 blob.parent.mkdir(parents=True, exist_ok=True)
                 blob.write_bytes(await download(url))
             return blob.read_bytes()
+
+Each call creates its own lock instance for the same path. Tasks sharing one instance share its reentrant lock
+counter, so a second task could enter while the first is still awaiting the download.
 
 The lock runs its blocking filesystem calls in a thread pool, so the event loop stays free while you wait.
 
