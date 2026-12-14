@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 __lazy_modules__ = [
     "functools",
     "pathlib",
+    "threading",
     f"{__spec__.parent}._registry",
     f"{__spec__.parent}._settings",
     f"{__spec__.parent}._shutdown",
@@ -33,7 +34,7 @@ from ._settings import CONSTRUCTOR_SIGNATURES
 from ._shutdown import interpreter_exiting
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import Generator
 
     from _typeshed import Unused  # simplint: ignore[private-import-path]  # precise audit callback type
 
@@ -130,7 +131,20 @@ def _add_audit_hook() -> None:  # pragma: needs fork
     if (  # pragma: needs settrace-safe-audit-hooks
         sys.implementation.name != "cpython" or sys.version_info >= (3, 12)
     ):
-        sys.addaudithook(_audit_fork_safety)
+        # Capture both references through shutdown without binding default arguments on every audited call.
+        state = _FORK_STATE
+        thread_ident = get_ident
+
+        def audit_fork_safety(event: str, _args: Unused) -> None:  # pragma: no cover - audit hooks disable tracing
+            if event in {"os.fork", "os.forkpty"}:
+                if thread_ident() in state.transitions or state.fork_owner_depths:
+                    msg = f"{event} is unsafe while filelock is changing descriptor ownership"
+                    raise RuntimeError(msg)
+            elif event == "_posixsubprocess.fork_exec" and thread_ident() in state.transitions:
+                msg = "fork_exec is unsafe while filelock is changing descriptor ownership"
+                raise RuntimeError(msg)
+
+        sys.addaudithook(audit_fork_safety)
 
 
 def register_fork_object(instance: ForkResettable) -> None:
@@ -352,24 +366,6 @@ def _detach_child_state(  # pragma: forked child
     for cls in pinned_classes:
         cls._reset_class_after_fork()
     REGISTRY.held.clear()
-
-
-# The audit hook can run after interpreter shutdown clears its module globals.
-def _audit_fork_safety(  # pragma: no cover - CPython disables tracing while Python audit hooks run
-    event: str,
-    _args: Unused,
-    *,
-    _fork_events: frozenset[str] = frozenset({"os.fork", "os.forkpty"}),
-    _state: _ForkState = _FORK_STATE,
-    _get_ident: Callable[[], int] = get_ident,
-) -> None:
-    if event in _fork_events:
-        if _get_ident() in _state.transitions or _state.fork_owner_depths:
-            msg = f"{event} is unsafe while filelock is changing descriptor ownership"
-            raise RuntimeError(msg)
-    elif event == "_posixsubprocess.fork_exec" and _get_ident() in _state.transitions:
-        msg = "fork_exec is unsafe while filelock is changing descriptor ownership"
-        raise RuntimeError(msg)
 
 
 _register_fork_hooks()
