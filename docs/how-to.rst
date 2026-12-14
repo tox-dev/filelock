@@ -321,13 +321,10 @@ For async code, use the async variants with ``async with``:
     from pathlib import Path
     from filelock import AsyncFileLock
 
-    lock = AsyncFileLock("work.lock")
 
-
-    async def read_shared_file():
-        async with lock:
-            data = Path("data.txt").read_text()
-            return data
+    async def read_shared_file() -> str:
+        async with AsyncFileLock("work.lock"):
+            return Path("data.txt").read_text()
 
 .. warning::
 

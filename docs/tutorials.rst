@@ -240,8 +240,7 @@ should keep serving everything else. Use the async variants with ``async with``:
 
 
     async def fetch_once(url: str) -> bytes:
-        lock = AsyncFileLock("cache/.locks/models/bert-base/a1b2c3.lock")
-        async with lock:
+        async with AsyncFileLock("cache/.locks/models/bert-base/a1b2c3.lock"):
             blob = Path("cache/models/bert-base/a1b2c3.bin")
             if not blob.exists():
                 blob.parent.mkdir(parents=True, exist_ok=True)
