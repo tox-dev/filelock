@@ -55,13 +55,16 @@ def test_break_marker_pid(record: str, expected: int | None) -> None:
 @pytest.mark.skipif(sys.platform != "linux", reason="renameat2 is a Linux system call")
 @pytest.mark.parametrize("machine", ["armv6l", "armv7l", "armv8l"])
 def test_renameat2_uses_the_arm_eabi_number(mocker: MockerFixture, machine: str) -> None:  # pragma: linux cover
-    # 32-bit ARM Linux reports armv<N>l, and every EABI build numbers renameat2 382; no system call is issued.
     mocker.patch("platform.machine", autospec=True, return_value=machine)
-    libc = pytest.importorskip("ctypes").CDLL(None, use_errno=True)
+    ctypes = pytest.importorskip("ctypes")
+    libc = ctypes.CDLL(None, use_errno=True)
     syscall = mocker.patch.object(libc, "syscall", autospec=True, return_value=0)
-    renameat2 = filelock._filesystem._exchange._renameat2(libc)
-    assert renameat2 is not None, f"no renameat2 on {machine}, so a stale lock is never reclaimed"
-    assert renameat2(b"source", b"target", 2) == 0
+    mocker.patch.object(ctypes, "CDLL", autospec=True, return_value=libc)
+    # Bypass the host binding cached during test collection.
+    mocker.patch.object(
+        filelock._filesystem._exchange, "_rename_call", new=filelock._filesystem._exchange._rename_call.__wrapped__
+    )
+    assert exchange_names("source", "target")
     assert syscall.call_args.args[0].value == 382
 
 
