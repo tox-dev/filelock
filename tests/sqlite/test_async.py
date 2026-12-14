@@ -4,7 +4,7 @@ import asyncio
 import errno
 import os
 import shutil
-from typing import TYPE_CHECKING, Final, Literal, NoReturn
+from typing import TYPE_CHECKING, Final, Literal, NoReturn, assert_type
 
 import pytest
 
@@ -27,6 +27,21 @@ if TYPE_CHECKING:
 
 
 pytestmark: Final[pytest.MarkDecorator] = pytest.mark.usefixtures("clear_sqlite_singletons")
+
+
+@pytest.mark.asyncio
+async def test_acquire_proxy_keeps_lock_type(tmp_path: Path) -> None:
+    class CustomLock(AsyncReadWriteLock):
+        pass
+
+    lock = CustomLock(tmp_path / "test.lock")
+    try:
+        for acquire in (lock.acquire_read, lock.acquire_write):
+            proxy = await acquire()
+            async with proxy as held:
+                assert assert_type(proxy.lock, CustomLock) is assert_type(held, CustomLock) is lock
+    finally:
+        await lock.close()
 
 
 @NEEDS_FORK

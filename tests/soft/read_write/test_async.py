@@ -5,7 +5,7 @@ import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AsyncExitStack, nullcontext
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, assert_type
 
 import pytest
 
@@ -25,6 +25,21 @@ pytestmark: Final[list[pytest.MarkDecorator]] = [
     pytest.mark.requires_hard_links,
     pytest.mark.usefixtures("clear_singletons"),
 ]
+
+
+@pytest.mark.asyncio
+async def test_acquire_proxy_keeps_lock_type(tmp_path: Path) -> None:
+    class CustomLock(AsyncSoftReadWriteLock):
+        pass
+
+    lock = CustomLock(tmp_path / "test.lock")
+    try:
+        for acquire in (lock.acquire_read, lock.acquire_write):
+            proxy = await acquire()
+            async with proxy as held:
+                assert assert_type(proxy.lock, CustomLock) is assert_type(held, CustomLock) is lock
+    finally:
+        await lock.close()
 
 
 @pytest.mark.asyncio
