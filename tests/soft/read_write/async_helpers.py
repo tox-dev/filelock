@@ -119,9 +119,7 @@ def writer_gets_in(tmp_path: Path) -> bool:
 
 
 def make_sync(tmp_path: Path) -> SoftReadWriteLock:
-    return SoftReadWriteLock(
-        str(tmp_path / "foo.lock"), is_singleton=False, heartbeat_interval=0.1, stale_threshold=0.5
-    )
+    return SoftReadWriteLock(str(tmp_path / "foo.lock"), is_singleton=False, heartbeat_interval=0.1, stale_threshold=30)
 
 
 __all__ = [
