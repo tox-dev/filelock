@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypeVar, cast
+import typing
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
     from importlib.machinery import ModuleSpec
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
     import asyncio
     from collections.abc import AsyncGenerator, Callable
     from concurrent import futures
-    from typing import Literal, Self
+    from typing import Literal
 
     from filelock import LeaseCompromise
 
@@ -104,7 +105,7 @@ class AsyncSoftReadWriteLock(AsyncReadWriteBase[SoftReadWriteLock]):
 
     async def acquire_read(
         self, timeout: float | None = None, *, blocking: bool | None = None
-    ) -> AsyncAcquireSoftReadWriteReturnProxy[Self]:
+    ) -> AsyncAcquireSoftReadWriteReturnProxy[typing.Self]:
         """
         Acquire a shared read lock for the current task.
 
@@ -151,7 +152,7 @@ class AsyncSoftReadWriteLock(AsyncReadWriteBase[SoftReadWriteLock]):
 
     async def acquire_write(
         self, timeout: float | None = None, *, blocking: bool | None = None
-    ) -> AsyncAcquireSoftReadWriteReturnProxy[Self]:
+    ) -> AsyncAcquireSoftReadWriteReturnProxy[typing.Self]:
         """
         Acquire an exclusive write lock for the current task.
 
@@ -182,7 +183,7 @@ class AsyncSoftReadWriteLock(AsyncReadWriteBase[SoftReadWriteLock]):
         self._forget_inherited_workers()
 
 
-_LockT = TypeVar("_LockT", bound=AsyncSoftReadWriteLock)
+_LockT = typing.TypeVar("_LockT", bound=AsyncSoftReadWriteLock)
 
 
 class AsyncAcquireSoftReadWriteReturnProxy(AsyncReadWriteProxy[_LockT]):

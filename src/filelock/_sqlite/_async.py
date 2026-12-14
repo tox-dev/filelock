@@ -6,9 +6,10 @@ __lazy_modules__ = ["concurrent.futures", "sqlite3"]
 
 import os
 import sqlite3
+import typing
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING
 
 from filelock._async_lock import AsyncReadWriteBase, AsyncReadWriteProxy
 from filelock._core import (
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
     import asyncio
     from collections.abc import AsyncGenerator
     from concurrent import futures
-    from typing import Literal, Self
+    from typing import Literal
 
 
 class AsyncReadWriteLock(AsyncReadWriteBase[ReadWriteLock]):
@@ -77,7 +78,7 @@ class AsyncReadWriteLock(AsyncReadWriteBase[ReadWriteLock]):
 
     async def acquire_read(
         self, timeout: float | None = None, *, blocking: bool | None = None
-    ) -> AsyncAcquireReadWriteReturnProxy[Self]:
+    ) -> AsyncAcquireReadWriteReturnProxy[typing.Self]:
         """
         Acquire a shared read lock for the current task.
 
@@ -130,7 +131,7 @@ class AsyncReadWriteLock(AsyncReadWriteBase[ReadWriteLock]):
 
     async def acquire_write(
         self, timeout: float | None = None, *, blocking: bool | None = None
-    ) -> AsyncAcquireReadWriteReturnProxy[Self]:
+    ) -> AsyncAcquireReadWriteReturnProxy[typing.Self]:
         """
         Acquire an exclusive write lock for the current task.
 
@@ -153,7 +154,7 @@ class AsyncReadWriteLock(AsyncReadWriteBase[ReadWriteLock]):
         self._forget_inherited_workers()
 
 
-_LockT = TypeVar("_LockT", bound=AsyncReadWriteLock)
+_LockT = typing.TypeVar("_LockT", bound=AsyncReadWriteLock)
 
 
 class AsyncAcquireReadWriteReturnProxy(AsyncReadWriteProxy[_LockT]):

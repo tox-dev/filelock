@@ -1,0 +1,2 @@
+Type checkers infer the subclass of :class:`~filelock.AsyncReadWriteLock` or :class:`~filelock.AsyncSoftReadWriteLock`
+for both ``proxy.lock`` and the ``async with`` target after ``acquire_read()`` or ``acquire_write()``.
