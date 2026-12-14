@@ -52,6 +52,22 @@ def test_break_marker_pid(record: str, expected: int | None) -> None:
     assert break_marker_pid(record) == expected
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="renameat2 is a Linux system call")
+@pytest.mark.parametrize("machine", ["armv6l", "armv7l", "armv8l"])
+def test_renameat2_uses_the_arm_eabi_number(mocker: MockerFixture, machine: str) -> None:  # pragma: linux cover
+    mocker.patch("platform.machine", autospec=True, return_value=machine)
+    ctypes = pytest.importorskip("ctypes")
+    libc = ctypes.CDLL(None, use_errno=True)
+    syscall = mocker.patch.object(libc, "syscall", autospec=True, return_value=0)
+    mocker.patch.object(ctypes, "CDLL", autospec=True, return_value=libc)
+    # Bypass the host binding cached during test collection.
+    mocker.patch.object(
+        filelock._filesystem._exchange, "_rename_call", new=filelock._filesystem._exchange._rename_call.__wrapped__
+    )
+    assert exchange_names("source", "target")
+    assert syscall.call_args.args[0].value == 382
+
+
 @NEEDS_STALE_RECLAIM
 def test_break_lock_file_unlinks_a_dead_holders_marker(stale_lock: Path) -> None:
     with SoftFileLock(stale_lock, timeout=1):

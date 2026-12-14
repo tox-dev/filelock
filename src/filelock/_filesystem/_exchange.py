@@ -135,6 +135,7 @@ def _renameat2(libc: ctypes.CDLL) -> Callable[[bytes, bytes, int], int] | None: 
         "x86_64": 316,
         "i386": 353,
         "i686": 353,
+        "armv6l": 382,
         "armv7l": 382,
         "armv8l": 382,
         "aarch64": 276,
