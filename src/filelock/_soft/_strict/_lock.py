@@ -186,8 +186,9 @@ class StrictSoftFileLock(TimedReleaseLock):
                     context.current = own
 
     def _occupant_unchanged_for(self, occupant: os.stat_result) -> float:
-        # A monotonic interval avoids comparing wall clocks across hosts.
-        key, now = (occupant.st_mtime, occupant.st_ino, occupant.st_size), time.monotonic()
+        # A monotonic interval avoids comparing wall clocks across hosts. An owner can set a modification time and keep
+        # a size, and a filesystem hands a freed inode number to the next file, but no process can set the change time.
+        key, now = (occupant.st_mtime, occupant.st_ino, occupant.st_ctime_ns), time.monotonic()
         if (seen := self._occupant_seen) is None or seen[0] != key:
             self._occupant_seen = key, now
             return 0.0
