@@ -34,6 +34,7 @@ async def test_falsy_executor_is_used(lock_file: str) -> None:
             return False
 
     with EmptyPool(max_workers=1) as executor:
+        assert not executor
         lock = AsyncReadWriteLock(lock_file, executor=executor)
         try:
             assert lock.executor is executor
