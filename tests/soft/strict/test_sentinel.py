@@ -178,11 +178,6 @@ def test_strict_soft_unparsable_lock_path_raises_once_unchanged(
     assert lock_path.read_bytes() == content
 
 
-def _occupant_stat(change_time_ns: int) -> os.stat_result:
-    # One node's modification time, inode number and size, with only its change time moved.
-    return os.stat_result((S_IFREG | 0o644, 11, 1, 1, 0, 0, 9, 0, 1_700_000_000, 0), {"st_ctime_ns": change_time_ns})
-
-
 def test_strict_soft_unparsable_lock_path_restarts_its_window_on_a_new_change_time(
     tmp_path: Path, mocker: MockerFixture
 ) -> None:
@@ -192,6 +187,11 @@ def test_strict_soft_unparsable_lock_path_restarts_its_window_on_a_new_change_ti
     watched = lock._occupant_unchanged_for(_occupant_stat(1))
 
     assert (watched, lock._occupant_unchanged_for(_occupant_stat(2))) == (0.0, 0.0)
+
+
+def _occupant_stat(change_time_ns: int) -> os.stat_result:
+    # One node's modification time, inode number and size, with only its change time moved.
+    return os.stat_result((S_IFREG | 0o644, 11, 1, 1, 0, 0, 9, 0, 1_700_000_000, 0), {"st_ctime_ns": change_time_ns})
 
 
 def test_strict_soft_unreadable_lock_path_blocks(tmp_path: Path, mocker: MockerFixture) -> None:
