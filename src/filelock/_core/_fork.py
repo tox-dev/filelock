@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 __lazy_modules__ = [
     "functools",
     "pathlib",
+    "threading",
     f"{__spec__.parent}._registry",
     f"{__spec__.parent}._settings",
     f"{__spec__.parent}._shutdown",
