@@ -178,20 +178,20 @@ def test_strict_soft_unparsable_lock_path_raises_once_unchanged(
     assert lock_path.read_bytes() == content
 
 
-def test_strict_soft_unparsable_lock_path_restarts_its_window_on_a_new_change_time(
-    tmp_path: Path, mocker: MockerFixture
+@pytest.mark.parametrize(("size", "change_time_ns"), [pytest.param(9, 2, id="ctime"), pytest.param(10, 1, id="size")])
+def test_strict_soft_unparsable_lock_path_restarts_its_window(
+    tmp_path: Path, mocker: MockerFixture, size: int, change_time_ns: int
 ) -> None:
     patch_strict_clock(mocker, "_lock", monotonic=mocker.create_autospec(time.monotonic, side_effect=[0.0, 2.0]))
     lock = StrictSoftFileLock(tmp_path / "resource.lock")
 
-    watched = lock._occupant_unchanged_for(_occupant_stat(1))
+    watched = lock._occupant_unchanged_for(_occupant_stat(9, 1))
 
-    assert (watched, lock._occupant_unchanged_for(_occupant_stat(2))) == (0.0, 0.0)
+    assert (watched, lock._occupant_unchanged_for(_occupant_stat(size, change_time_ns))) == (0.0, 0.0)
 
 
-def _occupant_stat(change_time_ns: int) -> os.stat_result:
-    # One node's modification time, inode number and size, with only its change time moved.
-    return os.stat_result((S_IFREG | 0o644, 11, 1, 1, 0, 0, 9, 0, 1_700_000_000, 0), {"st_ctime_ns": change_time_ns})
+def _occupant_stat(size: int, change_time_ns: int) -> os.stat_result:
+    return os.stat_result((S_IFREG | 0o644, 11, 1, 1, 0, 0, size, 0, 1_700_000_000, 0), {"st_ctime_ns": change_time_ns})
 
 
 def test_strict_soft_unreadable_lock_path_blocks(tmp_path: Path, mocker: MockerFixture) -> None:
