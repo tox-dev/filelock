@@ -183,4 +183,10 @@ def _public_override(
         lines.pop()
 
 
+llms_txt_suppress_unknown_node_warnings = [
+    "PassthroughTextElement",
+    "abbreviation",
+    "desc_type_parameter_list",
+    "mermaid",
+]
 markdown_http_base = os.environ.get("READTHEDOCS_CANONICAL_URL", "")
