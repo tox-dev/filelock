@@ -11,14 +11,18 @@ from pathlib import Path
 from threading import local
 from typing import TYPE_CHECKING, Final, override
 
-from docutils.nodes import Element, Text, reference
+from docutils.nodes import Element, Text, abbreviation, literal, literal_block, paragraph, reference
+from sphinx.addnodes import desc_type_parameter_list
 from sphinx.domains.python import PythonDomain
+from sphinx_design.shared import PassthroughTextElement
+from sphinxcontrib.mermaid import mermaid
 
 import filelock
 
 if TYPE_CHECKING:
     from types import SimpleNamespace
 
+    from docutils.nodes import document
     from sphinx.addnodes import pending_xref
     from sphinx.application import Sphinx
     from sphinx.builders import Builder
@@ -144,8 +148,22 @@ def setup(app: Sphinx) -> None:
             return super().resolve_xref(env, fromdocname, builder, type, target, node, contnode)
 
     app.add_domain(PatchedPythonDomain, override=True)
+    app.connect("doctree-resolved", _render_markdown_nodes)
     app.connect("autodoc-process-bases", _public_bases)
     app.connect("autodoc-process-docstring", _public_override, priority=600)
+
+
+def _render_markdown_nodes(app: Sphinx, tree: document, _docname: str) -> None:
+    if app.builder.format != "markdown":
+        return
+    for diagram in tree.findall(mermaid):
+        diagram.replace_self(literal_block("", diagram["code"], language="mermaid"))
+    for card in tree.findall(PassthroughTextElement):
+        card.replace_self(paragraph("", "", *card.children))
+    for separator in tree.findall(abbreviation):
+        separator.replace_self(Text(separator.astext()))
+    for parameters in tree.findall(desc_type_parameter_list):
+        parameters.replace_self(literal("", parameters.astext()))
 
 
 def _public_bases(_app: Sphinx, _name: str, cls: type, _options: SimpleNamespace | None, bases: list[type]) -> None:
@@ -183,10 +201,4 @@ def _public_override(
         lines.pop()
 
 
-llms_txt_suppress_unknown_node_warnings = [
-    "PassthroughTextElement",
-    "abbreviation",
-    "desc_type_parameter_list",
-    "mermaid",
-]
 markdown_http_base = os.environ.get("READTHEDOCS_CANONICAL_URL", "")
