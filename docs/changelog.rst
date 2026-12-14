@@ -6,6 +6,39 @@
 
 .. towncrier release notes start
 
+.. _release-4-6-0:
+
+********************
+ 4.6.0 (2026-12-14)
+********************
+
+.. _release-4-6-0-added:
+
+Added
+=====
+
+- Type checkers infer the subclass of :class:`~filelock.AsyncReadWriteLock` or :class:`~filelock.AsyncSoftReadWriteLock`
+  for both ``proxy.lock`` and the ``async with`` target after ``acquire_read()`` or ``acquire_write()`` (:pr:`1212`) by
+  :user:`arod19` and :user:`gaborbernat`.
+- :class:`~filelock.SoftFileLock` can now reclaim stale locks on 32-bit ARMv6 Linux (``armv6l``) when the kernel and
+  filesystem support atomic file exchange (:pr:`1209`) by :user:`pacocartones` and :user:`gaborbernat`.
+
+.. _release-4-6-0-fixed:
+
+Fixed
+=====
+
+- Use the supplied executor in :class:`~filelock.AsyncReadWriteLock` even when it evaluates to false (:pr:`1210`) by
+  :user:`arod19`, gemini\-4\-neon and :user:`gaborbernat`.
+
+.. _release-4-6-0-documentation:
+
+Documentation
+=============
+
+- Give each call in the async cache tutorial its own lock instance so concurrent tasks wait for the first download
+  (:pr:`1208`) by :user:`ChinesePrince07` and :user:`gaborbernat`.
+
 .. _release-4-5-3:
 
 ********************
