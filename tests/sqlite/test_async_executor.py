@@ -75,6 +75,21 @@ def test_properties(lock_file: str) -> None:
 
 
 @pytest.mark.asyncio
+async def test_falsy_executor_is_used(lock_file: str) -> None:
+    class EmptyPool(ThreadPoolExecutor):
+        def __bool__(self) -> bool:
+            return False
+
+    with EmptyPool(max_workers=1) as executor:
+        assert not executor
+        lock = AsyncReadWriteLock(lock_file, executor=executor)
+        try:
+            assert lock.executor is executor
+        finally:
+            await lock.close()
+
+
+@pytest.mark.asyncio
 async def test_custom_executor(lock_file: str) -> None:
     executor = ThreadPoolExecutor(max_workers=1)
     lock = AsyncReadWriteLock(lock_file, is_singleton=False, executor=executor)
