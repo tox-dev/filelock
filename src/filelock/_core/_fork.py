@@ -324,8 +324,12 @@ def ensure_current_process(*, from_hook: bool = False) -> None:  # pragma: forke
     if thread_id in _FORK_STATE.undrained_forks:
         os.write(2, b"filelock: fork child exits: another thread was still changing a lock's descriptor ownership\n")
         os._exit(70)  # the inherited descriptor state is unsafe; the parent continues
-    pinned_objects = _FORK_STATE.pinned_objects.get(thread_id, [()])[-1]
-    pinned_classes = _FORK_STATE.pinned_classes.get(thread_id, [()])[-1]
+    pinned_objects = (
+        snapshots[-1] if (snapshots := _FORK_STATE.pinned_objects.get(thread_id)) else tuple(_FORK_OBJECTS.values())
+    )
+    pinned_classes = (
+        snapshots[-1] if (snapshots := _FORK_STATE.pinned_classes.get(thread_id)) else tuple(_FORK_CLASSES.values())
+    )
     descriptors = list(_OWNED_DESCRIPTORS.values())
     _OWNED_DESCRIPTORS.clear()
     _FORK_STATE.reset_synchronization()

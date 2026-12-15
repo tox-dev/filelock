@@ -172,3 +172,52 @@ def test_dynamic_lock_class_can_be_collected() -> None:
     gc.collect()
 
     assert class_ref() is None
+
+
+@NEEDS_FORK
+def test_c_level_fork_resets_locks_and_singleton_registries(tmp_path: Path) -> None:  # pragma: win32 no cover
+    lock_path = tmp_path / "c-fork.lock"
+    script = """
+from __future__ import annotations
+
+import ctypes
+import os
+import sys
+
+from filelock import FileLock, Timeout
+
+path = sys.argv[1]
+libc = ctypes.CDLL(None)
+parent_lock = FileLock(path, is_singleton=True)
+parent_lock.acquire()
+
+pid = libc.fork()
+if pid == 0:
+    try:
+        child_lock = FileLock(path, is_singleton=True)
+        assert child_lock is not parent_lock
+        assert parent_lock.is_locked is False
+        assert parent_lock.lock_counter == 0
+        try:
+            child_lock.acquire(blocking=False)
+        except Timeout:
+            pass
+        else:
+            os._exit(2)
+        os._exit(0)
+    except BaseException:
+        os._exit(1)
+
+_, status = os.waitpid(pid, 0)
+parent_lock.release()
+sys.exit(os.waitstatus_to_exitcode(status))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(lock_path)],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert (result.returncode, result.stderr) == (0, "")
