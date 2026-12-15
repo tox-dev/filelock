@@ -6,6 +6,36 @@
 
 .. towncrier release notes start
 
+.. _release-4-6-1:
+
+********************
+ 4.6.1 (2026-12-15)
+********************
+
+.. _release-4-6-1-documentation:
+
+Documentation
+=============
+
+- Restore Mermaid diagrams, card titles, type parameters and keyword-only separators in the Markdown documentation
+  (:pr:`1217`) by :user:`gaborbernat`.
+
+.. _release-4-6-1-performance:
+
+Performance
+===========
+
+- Reduce the overhead of audited calls such as ``id()`` after the first lock use on CPython 3.12+ with fork support
+  (:pr:`1215`) by :user:`gaborbernat`.
+
+.. _release-4-6-1-packaging:
+
+Packaging
+=========
+
+- Distribution packagers can set ``PYTHON_SBOM_DISABLE=1`` to build wheels without installing ``python-sbom``
+  (:pr:`1218`) by :user:`gaborbernat`.
+
 .. _release-4-6-0:
 
 ********************
