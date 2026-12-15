@@ -7,14 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     assert __spec__ is not None
 
-__lazy_modules__ = [
-    "contextlib",
-    "filelock._core",
-    "pathlib",
-    "sqlite3",
-    f"{__spec__.parent}._connection",
-    f"{__spec__.parent}._fork",
-]
+__lazy_modules__ = ["contextlib", "filelock._core", "pathlib", "sqlite3", f"{__spec__.parent}._connection"]
 
 import os
 import pathlib

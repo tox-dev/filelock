@@ -12,9 +12,7 @@ __lazy_modules__ = [
     "secrets",
     "threading",
     f"{__spec__.parent}._errors",
-    f"{__spec__.parent}._fork",
     f"{__spec__.parent}._registry",
-    f"{__spec__.parent}._shutdown",
     f"{__spec__.parent}._state",
 ]
 

@@ -10,11 +10,9 @@ if TYPE_CHECKING:
 __lazy_modules__ = [
     f"{__spec__.parent}._acquire",
     f"{__spec__.parent}._errors",
-    f"{__spec__.parent}._fork",
     f"{__spec__.parent}._lock",
     f"{__spec__.parent}._registry",
     f"{__spec__.parent}._settings",
-    f"{__spec__.parent}._shutdown",
     f"{__spec__.parent}._singleton",
     f"{__spec__.parent}._state",
 ]

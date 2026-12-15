@@ -7,14 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     assert __spec__ is not None
 
-__lazy_modules__ = [
-    "functools",
-    "pathlib",
-    "threading",
-    f"{__spec__.parent}._registry",
-    f"{__spec__.parent}._settings",
-    f"{__spec__.parent}._shutdown",
-]
+__lazy_modules__ = ["functools", "pathlib", "threading", f"{__spec__.parent}._registry", f"{__spec__.parent}._settings"]
 
 import contextlib
 import os

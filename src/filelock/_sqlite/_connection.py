@@ -13,7 +13,6 @@ __lazy_modules__ = [
     "itertools",
     "pathlib",
     "threading",
-    f"{__spec__.parent}._fork",
     f"{__spec__.parent}._links",
 ]
 
