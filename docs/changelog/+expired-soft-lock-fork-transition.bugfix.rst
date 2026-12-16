@@ -1,2 +1,1 @@
-Run expired soft-lock takeover inside ``fork_transition`` and skip calling ``_acquire()`` again when takeover already
-acquired the lock - by :user:`arod19`.
+Keep the file descriptor from an expired soft lock takeover within fork protection and reuse it for the acquired lock.
