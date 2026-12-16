@@ -181,10 +181,6 @@ class LockAcquisition(LockRelease):
             msg = f"{type(self).__name__} on {self.lock_file} was inherited across fork; construct a new instance"
             raise RuntimeError(msg)
 
-    def _try_break_expired_lock(self) -> None:
-        # Only existence locks reclaim expired markers.
-        ...
-
     def _acquire_with_fork_tracking(self) -> None:
         with fork_transition(self):
             try:
@@ -201,6 +197,10 @@ class LockAcquisition(LockRelease):
                 raise
         if self.is_locked:
             self._invoke_on_acquired()
+
+    def _try_break_expired_lock(self) -> None:
+        # Only existence locks reclaim expired markers.
+        ...
 
     @abstractmethod
     def _acquire(self) -> None:
