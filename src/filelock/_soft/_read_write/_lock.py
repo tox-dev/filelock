@@ -69,6 +69,10 @@ if TYPE_CHECKING:
 _ALL_INSTANCES: Final[WeakValueDictionary[int, SoftReadWriteLock]] = WeakValueDictionary()
 _ALL_INSTANCES_LOCK: threading.Lock = threading.Lock()
 
+# The metaclass fills these in for a caller that names no interval, so the constructor defaults stay in one place.
+_DEFAULT_HEARTBEAT_INTERVAL: Final[float] = 30.0
+_DEFAULT_POLL_INTERVAL: Final[float] = 0.25
+
 
 _SoftLock = TypeVar("_SoftLock", bound="SoftReadWriteLock")
 
@@ -86,14 +90,17 @@ class _SoftRWMeta(type):
         *,
         blocking: bool = True,
         is_singleton: bool = True,
-        heartbeat_interval: float = 30.0,
+        heartbeat_interval: float | None = None,
         stale_threshold: float | None = None,
-        poll_interval: float = 0.25,
+        poll_interval: float | None = None,
         on_compromise: Callable[[LeaseCompromise], None] | None = None,
     ) -> _SoftLock:
         ensure_current_process()
         check_blocking(blocking)
         timeout = seconds("timeout", timeout)
+        # None means the caller named no interval, so only the ones it did name join singleton identity below.
+        heartbeat: Final[float] = _DEFAULT_HEARTBEAT_INTERVAL if heartbeat_interval is None else heartbeat_interval
+        poll: Final[float] = _DEFAULT_POLL_INTERVAL if poll_interval is None else poll_interval
         # Older subclasses may omit on_compromise from their constructors.
         create = partial(
             super().__call__,
@@ -101,9 +108,9 @@ class _SoftRWMeta(type):
             timeout,
             blocking=blocking,
             is_singleton=is_singleton,
-            heartbeat_interval=heartbeat_interval,
+            heartbeat_interval=heartbeat,
             stale_threshold=stale_threshold,
-            poll_interval=poll_interval,
+            poll_interval=poll,
             **({} if on_compromise is None else {"on_compromise": on_compromise}),
         )
         if not is_singleton:
@@ -128,7 +135,28 @@ class _SoftRWMeta(type):
             ):
                 msg = f"Singleton lock created with a different on_compromise callback for {lock_file!s}"
                 raise ValueError(msg)
-            validate_intervals(heartbeat_interval, stale_threshold, poll_interval)
+            requested = validate_intervals(heartbeat, stale_threshold, poll)
+            # A holder publishes its own stale_threshold as the lease its peers honor, so handing back the cached
+            # intervals changes both the refresh rate and when peers may evict the caller.
+            differing = [
+                (name, existing, wanted)
+                for name, named, existing, wanted in (
+                    (
+                        "heartbeat_interval",
+                        heartbeat_interval,
+                        instance.heartbeat_interval,
+                        requested.heartbeat_interval,
+                    ),
+                    ("stale_threshold", stale_threshold, instance.stale_threshold, requested.stale_threshold),
+                    ("poll_interval", poll_interval, instance.poll_interval, requested.poll_interval),
+                )
+                if named is not None and existing != wanted
+            ]
+            if differing:
+                was = ", ".join(f"{name}={existing}" for name, existing, _wanted in differing)
+                now = ", ".join(f"{name}={wanted}" for name, _existing, wanted in differing)
+                msg = f"Singleton lock created with {was}, cannot be changed to {now}"
+                raise ValueError(msg)
             return cast("_SoftLock", instance)
 
     def _create_singleton(
@@ -203,9 +231,9 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         *,
         blocking: bool = True,
         is_singleton: bool = True,  # ruff:ignore[unused-method-argument]  # consumed by the singleton metaclass
-        heartbeat_interval: float = 30.0,
+        heartbeat_interval: float = _DEFAULT_HEARTBEAT_INTERVAL,
         stale_threshold: float | None = None,
-        poll_interval: float = 0.25,
+        poll_interval: float = _DEFAULT_POLL_INTERVAL,
         on_compromise: Callable[[LeaseCompromise], None] | None = None,
     ) -> None:
         self._creator_pid = os.getpid()
@@ -252,7 +280,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         :param timeout: wait limit in seconds, or ``-1`` to wait indefinitely
         :param blocking: whether to wait on contention
         :returns: the singleton lock
-        :raises ValueError: the cached instance uses different timeout or blocking settings
+        :raises ValueError: the cached instance was created with different settings
         """
         return cls(lock_file, timeout, blocking=blocking)
 

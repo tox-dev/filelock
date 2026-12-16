@@ -178,6 +178,42 @@ def test_singleton_mismatch_raises(lock_file: str) -> None:
         first.close()
 
 
+@pytest.mark.parametrize(
+    ("heartbeat_interval", "stale_threshold", "poll_interval", "reported"),
+    [
+        pytest.param(10.0, 20.0, 0.1, "heartbeat_interval=5.0", id="heartbeat_interval"),
+        pytest.param(5.0, 40.0, 0.1, "stale_threshold=20.0", id="stale_threshold"),
+        pytest.param(5.0, 20.0, 0.2, "poll_interval=0.1", id="poll_interval"),
+    ],
+)
+def test_singleton_rejects_different_intervals(
+    lock_file: str, heartbeat_interval: float, stale_threshold: float, poll_interval: float, reported: str
+) -> None:
+    first = SoftReadWriteLock(lock_file, heartbeat_interval=5.0, stale_threshold=20.0, poll_interval=0.1)
+    try:
+        assert SoftReadWriteLock(lock_file, heartbeat_interval=5.0, stale_threshold=20.0, poll_interval=0.1) is first
+        with pytest.raises(ValueError, match=f"created with {reported}, cannot be changed"):
+            SoftReadWriteLock(
+                lock_file,
+                heartbeat_interval=heartbeat_interval,
+                stale_threshold=stale_threshold,
+                poll_interval=poll_interval,
+            )
+        assert (first.heartbeat_interval, first.stale_threshold, first.poll_interval) == (5.0, 20.0, 0.1)
+    finally:
+        first.close()
+
+
+def test_singleton_keeps_intervals_the_caller_does_not_name(lock_file: str) -> None:
+    first = SoftReadWriteLock(lock_file, heartbeat_interval=5.0, stale_threshold=20.0, poll_interval=0.1)
+    try:
+        assert SoftReadWriteLock(lock_file) is first
+        assert SoftReadWriteLock.get_lock(lock_file) is first
+        assert (first.heartbeat_interval, first.stale_threshold, first.poll_interval) == (5.0, 20.0, 0.1)
+    finally:
+        first.close()
+
+
 def test_get_lock_returns_singleton(lock_file: str) -> None:
     first = SoftReadWriteLock.get_lock(lock_file)
     second = SoftReadWriteLock.get_lock(lock_file)
