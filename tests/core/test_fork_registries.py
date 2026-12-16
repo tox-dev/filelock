@@ -221,3 +221,33 @@ sys.exit(os.waitstatus_to_exitcode(status))
     )
 
     assert (result.returncode, result.stderr) == (0, "")
+
+
+def test_process_change_refreshes_constructor_options(tmp_path: Path) -> None:
+    # A simulated process change would invalidate unrelated locks in the test runner.
+    script = """
+import os
+import sys
+
+from filelock import FileLock
+
+class CustomLock(FileLock):
+    def __init__(self, lock_file: str) -> None:
+        super().__init__(lock_file)
+
+path = sys.argv[1]
+CustomLock(path)
+del CustomLock.__init__
+child_pid = os.getpid() + 1
+os.getpid = lambda: child_pid
+print(CustomLock(path, timeout=7).timeout)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "constructor.lock")],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert (result.stdout, result.stderr) == ("7.0\n", "")
