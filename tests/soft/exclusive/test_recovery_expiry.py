@@ -8,8 +8,11 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from filelock import AsyncFileLock, AsyncSoftFileLock, FileLock, SoftFileLock, Timeout
-from tests.capability_marks import NEEDS_STALE_RECLAIM
+from filelock import AsyncFileLock, AsyncSoftFileLock, BaseAsyncFileLock, BaseFileLock, FileLock, SoftFileLock, Timeout
+from filelock._core import override
+from filelock._core._fork import _FORK_STATE
+from filelock._filesystem import exchange_supported
+from tests.capability_marks import NEEDS_FORK, NEEDS_STALE_RECLAIM
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -232,3 +235,111 @@ def test_lock_mtime_updated_on_acquire(tmp_path: Path) -> None:
     with SoftFileLock(lock_path, lifetime=60):
         assert lock_path.exists()  # the soft marker exists while held
         assert lock_path.stat().st_mtime >= before - 1
+
+
+@NEEDS_FORK
+@NEEDS_STALE_RECLAIM
+@pytest.mark.skipif(not exchange_supported(), reason="requires atomic exchange takeover")
+def test_expired_soft_lock_takeover_skips_second_acquire_and_tracks_fork(  # pragma: win32 no cover
+    tmp_path: Path, mocker: MockerFixture
+) -> None:
+    lock_path = tmp_path / "test.lock"
+    lock_path.touch()
+    os.utime(lock_path, (0, 0))
+
+    lock = SoftFileLock(lock_path, lifetime=0.1, timeout=1, is_singleton=False)
+    acquire_spy = mocker.spy(lock, "_acquire")
+    original_break = lock._try_break_expired_lock
+    active_transitions: list[int] = []
+
+    def track_break() -> None:
+        active_transitions.append(_FORK_STATE.active_transitions)
+        original_break()
+
+    mocker.patch.object(lock, "_try_break_expired_lock", side_effect=track_break)
+    with lock:
+        assert (lock.is_locked, acquire_spy.call_count, active_transitions) == (True, 0, [1])
+
+
+@pytest.mark.asyncio
+@NEEDS_FORK
+@NEEDS_STALE_RECLAIM
+@pytest.mark.skipif(not exchange_supported(), reason="requires atomic exchange takeover")
+async def test_async_expired_soft_lock_takeover_skips_second_acquire_and_tracks_fork(  # pragma: win32 no cover
+    tmp_path: Path, mocker: MockerFixture
+) -> None:
+    lock_path = tmp_path / "test.lock"
+    lock_path.touch()
+    os.utime(lock_path, (0, 0))
+
+    lock = AsyncSoftFileLock(lock_path, lifetime=0.1, timeout=1, is_singleton=False)
+    acquire_spy = mocker.spy(lock, "_acquire")
+    original_break = lock._try_break_expired_lock
+    active_transitions: list[int] = []
+
+    def track_break() -> None:
+        active_transitions.append(_FORK_STATE.active_transitions)
+        original_break()
+
+    mocker.patch.object(lock, "_try_break_expired_lock", side_effect=track_break)
+    async with lock:
+        assert (lock.is_locked, acquire_spy.call_count, active_transitions) == (True, 0, [1])
+
+
+def test_sync_takeover_during_break_skips_acquire(tmp_path: Path) -> None:
+    calls: list[str] = []
+
+    class TakeoverLock(BaseFileLock):
+        takeover_on_break: bool = False
+
+        @override
+        def _try_break_expired_lock(self) -> None:
+            if self.takeover_on_break:
+                self._context.lock_file_fd = os.open(self.lock_file, os.O_CREAT | os.O_RDWR, 0o600)
+
+        @override
+        def _acquire(self) -> None:
+            calls.append("acquire")
+            self._context.lock_file_fd = os.open(self.lock_file, os.O_CREAT | os.O_RDWR, 0o600)
+
+        @override
+        def _release(self) -> None:
+            os.close(self._context.lock_file_fd if self._context.lock_file_fd is not None else -1)
+            self._context.lock_file_fd = None
+
+    lock = TakeoverLock(tmp_path / "sync.lock", is_singleton=False)
+    with lock:
+        assert calls == ["acquire"]
+    lock.takeover_on_break = True
+    with lock:
+        assert calls == ["acquire"]
+
+
+@pytest.mark.asyncio
+async def test_async_coroutine_takeover_during_break_skips_acquire(tmp_path: Path) -> None:
+    calls: list[str] = []
+
+    class AsyncTakeoverLock(BaseAsyncFileLock):
+        takeover_on_break: bool = False
+
+        @override
+        def _try_break_expired_lock(self) -> None:
+            if self.takeover_on_break:
+                self._context.lock_file_fd = os.open(self.lock_file, os.O_CREAT | os.O_RDWR, 0o600)
+
+        @override
+        async def _acquire(self) -> None:  # ty: ignore[incompatible-method-override]  # coroutine backends are supported
+            calls.append("acquire")
+            self._context.lock_file_fd = os.open(self.lock_file, os.O_CREAT | os.O_RDWR, 0o600)
+
+        @override
+        async def _release(self) -> None:  # ty: ignore[incompatible-method-override]  # coroutine backends are supported
+            os.close(self._context.lock_file_fd if self._context.lock_file_fd is not None else -1)
+            self._context.lock_file_fd = None
+
+    lock = AsyncTakeoverLock(tmp_path / "async.lock", is_singleton=False)
+    async with lock:
+        assert calls == ["acquire"]
+    lock.takeover_on_break = True
+    async with lock:
+        assert calls == ["acquire"]

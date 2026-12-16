@@ -152,7 +152,6 @@ class LockAcquisition(LockRelease):
             self._raise_if_inherited()
             self._raise_if_voided()
             if not self.is_locked:
-                self._try_break_expired_lock()
                 _LOGGER.debug("Attempting to acquire lock %s on %s", lock_id, lock_filename)
                 self._context.lock_generation += 1
                 self._acquire_with_fork_tracking()
@@ -189,7 +188,9 @@ class LockAcquisition(LockRelease):
     def _acquire_with_fork_tracking(self) -> None:
         with fork_transition(self):
             try:
-                self._acquire()
+                self._try_break_expired_lock()
+                if not self.is_locked:
+                    self._acquire()
             except BaseException as acquisition_error:
                 self._rollback_failed_acquire(acquisition_error)
                 raise
