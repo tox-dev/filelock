@@ -4,6 +4,7 @@ import os
 import socket
 import sys
 import time
+from inspect import iscoroutinefunction
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -314,14 +315,15 @@ def coroutine_backend(request: pytest.FixtureRequest, tmp_path: Path, mocker: Mo
         pass
 
     lock = AsyncRecoveryAcquiresLock(tmp_path / "takeover.lock", timeout=0)
-    mocker.patch.object(
-        lock,
-        "_acquire",
-        new=mocker.create_autospec(
-            lock.release if request.param else lock._acquire,
-            side_effect=AssertionError("lock was already acquired"),
-        ),
+    # Before Python 3.13, autospeccing a coroutine returns a synchronous wrapper.
+    failure = AssertionError("lock was already acquired")
+    backend = (
+        mocker.create_autospec(AsyncSoftFileLock.acquire, side_effect=failure).mock
+        if request.param
+        else mocker.create_autospec(lock._acquire, side_effect=failure)
     )
+    assert iscoroutinefunction(backend) is request.param
+    mocker.patch.object(lock, "_acquire", new=backend)
     return lock
 
 
