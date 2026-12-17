@@ -40,7 +40,7 @@ from ._settings import (
 from ._shutdown import resolve_lazy_imports_before_shutdown
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from threading import RLock
     from weakref import WeakValueDictionary
 
@@ -112,7 +112,7 @@ class FileLockMeta(ABCMeta):
         lock_file: str | os.PathLike[str],
         params: dict[str, LockInitValue | ExtraValue],
         options: LockOptions,
-        extras: dict[str, ExtraValue],
+        extras: Mapping[str, ExtraValue],
     ) -> _T:
         key = path_key(canonical(lock_file))
         with cls._instances_lock:
@@ -141,7 +141,7 @@ class FileLockMeta(ABCMeta):
         return cast("_T", instance)
 
 
-def _check_cached_options(instance: BaseFileLock, options: LockOptions, extras: dict[str, ExtraValue]) -> None:
+def _check_cached_options(instance: BaseFileLock, options: LockOptions, extras: Mapping[str, ExtraValue]) -> None:
     mismatches = {
         name: (str(requested), str(existing))
         for name, (requested, existing) in {
