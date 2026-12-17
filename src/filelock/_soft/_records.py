@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__lazy_modules__ = ["contextlib", "filelock._filesystem", "math"]
+__lazy_modules__ = ["contextlib", "math"]
 
 import math
 import os

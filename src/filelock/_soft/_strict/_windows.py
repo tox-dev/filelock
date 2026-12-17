@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__lazy_modules__ = ["contextlib", "filelock._core", "filelock._filesystem", "msvcrt"]
+__lazy_modules__ = ["contextlib", "filelock._core", "msvcrt"]
 
 import sys
 

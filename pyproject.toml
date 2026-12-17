@@ -196,6 +196,13 @@ lint.per-file-ignores."tests/**/*.py" = [
   "too-many-positional-arguments",        # too many positional arguments
   "too-many-statements-in-try-clause",    # try/finally cleanup blocks in tests legitimately hold many statements
 ]
+lint.flake8-tidy-imports.ban-lazy = [
+  "filelock._core._fork",
+  "filelock._filesystem",
+  "filelock._native._windows",
+  "filelock._sqlite._fork",
+  "filelock._sqlite._lock",
+]
 lint.isort = { known-first-party = [
   "filelock",
 ], required-imports = [
@@ -304,6 +311,9 @@ type = [
 [tool.flake8-lazy]
 standalone.line-length = 120
 standalone.lazy-exclude-modules = [
+  # Windows loads these modules to set the ctypes signatures on shared DLL functions.
+  "filelock._filesystem",
+  "filelock._filesystem._windows._directories",
   # installs the register_at_fork callbacks at import
   "filelock._core._fork",
   "filelock._core._shutdown",
