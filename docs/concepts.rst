@@ -237,6 +237,10 @@ directory or symlink, or a file it cannot parse that stays unchanged for two sec
 :class:`SoftFileLockProtocolError <filelock.SoftFileLockProtocolError>` naming it. See :ref:`how-to:Use fail-closed soft
 locks` for inspection and recovery.
 
+For a file it cannot parse, the lock restarts the wait when it observes a different inode, size, modification time or
+change time. On Windows, :attr:`~os.stat_result.st_ctime_ns` can report the creation time. The lock can miss a rewrite
+that preserves both size and modification time there.
+
 Each publication attempt uses a fresh private name. On POSIX, contenders remove linked private names immediately and
 allow two seconds before reclaiming an unlinked record. If a contender loses its private name, it retries publication.
 On Windows, abandoned private records remain until an operator removes them. See :ref:`how-to:Use fail-closed soft

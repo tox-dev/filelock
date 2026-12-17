@@ -948,7 +948,9 @@ file strict cannot read blocks the same way, because Windows refuses to read a m
 reads but cannot parse, such as the empty marker filelock before 3.22 wrote or an empty ``UnixFileLock`` lock file,
 blocks while it changes and raises :class:`SoftFileLockProtocolError <filelock.SoftFileLockProtocolError>` once it stays
 unchanged for two seconds, the grace a soft contender waits before evicting a malformed marker other than an empty one.
-For a marker with another hard link, acquisition raises it after half a second and the description leaves out PID
+Even if a writer restores the modification time, a different size or change time restarts the wait.
+
+For a marker with another hard link, acquisition raises the error after half a second and the description leaves out PID
 and host, because another account may have linked one of your files there. Where the lock's directory is not private
 to you, because another account owns it or its group or others can write it, the description of a marker recorded on
 another host gives its path instead of its PID and host, because another account may have renamed one of your files

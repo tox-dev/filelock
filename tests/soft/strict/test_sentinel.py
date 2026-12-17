@@ -8,7 +8,6 @@ import sys
 import time
 from errno import EACCES, EEXIST, EIO, ENOENT, ESTALE, EWOULDBLOCK
 from pathlib import Path
-from stat import S_IFREG
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -178,20 +177,37 @@ def test_strict_soft_unparsable_lock_path_raises_once_unchanged(
     assert lock_path.read_bytes() == content
 
 
-@pytest.mark.parametrize(("size", "change_time_ns"), [pytest.param(9, 2, id="ctime"), pytest.param(10, 1, id="size")])
+@pytest.mark.parametrize(
+    ("rewrite", "change_time_ns"), [pytest.param(b"b", 2, id="ctime"), pytest.param(b"bc", 1, id="size")]
+)
 def test_strict_soft_unparsable_lock_path_restarts_its_window(
-    tmp_path: Path, mocker: MockerFixture, size: int, change_time_ns: int
+    tmp_path: Path, mocker: MockerFixture, rewrite: bytes, change_time_ns: int
 ) -> None:
-    patch_strict_clock(mocker, "_lock", monotonic=mocker.create_autospec(time.monotonic, side_effect=[0.0, 2.0]))
-    lock = StrictSoftFileLock(tmp_path / "resource.lock")
+    lock_path = tmp_path / "resource.lock"
+    lock_path.write_bytes(b"a")
+    os.utime(lock_path, (0, 0))
+    # utime cannot set the change time, and on Windows it may stay at the creation time.
+    lstat = Path.lstat
+    ctime_ns = 1
 
-    watched = lock._occupant_unchanged_for(_occupant_stat(9, 1))
+    def observe(path: Path) -> os.stat_result:
+        found = lstat(path)
+        return os.stat_result(found, {"st_ctime_ns": ctime_ns}) if path.name == lock_path.name else found
 
-    assert (watched, lock._occupant_unchanged_for(_occupant_stat(size, change_time_ns))) == (0.0, 0.0)
+    mocker.patch.object(Path, "lstat", autospec=True, side_effect=observe)
+    patch_strict_clock(mocker, "_lock", monotonic=mocker.create_autospec(time.monotonic, side_effect=[0.0, 2.0, 4.0]))
+    lock = StrictSoftFileLock(lock_path, timeout=0)
+    with pytest.raises(Timeout):
+        lock.acquire()
 
-
-def _occupant_stat(size: int, change_time_ns: int) -> os.stat_result:
-    return os.stat_result((S_IFREG | 0o644, 11, 1, 1, 0, 0, size, 0, 1_700_000_000, 0), {"st_ctime_ns": change_time_ns})
+    lock_path.write_bytes(rewrite)
+    os.utime(lock_path, (0, 0))
+    ctime_ns = change_time_ns
+    with pytest.raises(Timeout):
+        lock.acquire()
+    with pytest.raises(SoftFileLockProtocolError, match="unchanged for 2 seconds"):
+        lock.acquire()
+    assert lock_path.read_bytes() == rewrite
 
 
 def test_strict_soft_unreadable_lock_path_blocks(tmp_path: Path, mocker: MockerFixture) -> None:
