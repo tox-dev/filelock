@@ -168,7 +168,7 @@ def test_each_acquisition_resolves_the_working_directory(
 
 
 @pytest.mark.skipif(
-    sys.platform in ("win32", "sunos5"), reason="a working directory in use cannot be removed"
+    sys.platform in {"win32", "sunos5"}, reason="a working directory in use cannot be removed"
 )  # pragma: win32 no cover
 @pytest.mark.parametrize("lock_type", _RELATIVE_LOCK_TYPES)
 def test_acquire_without_working_directory_leaves_no_hold(
@@ -188,7 +188,7 @@ def test_acquire_without_working_directory_leaves_no_hold(
 
 
 @pytest.mark.skipif(
-    sys.platform in ("win32", "sunos5"), reason="a working directory in use cannot be removed"
+    sys.platform in {"win32", "sunos5"}, reason="a working directory in use cannot be removed"
 )  # pragma: win32 no cover
 @pytest.mark.parametrize("lock_type", _RELATIVE_LOCK_TYPES)
 def test_nested_acquire_without_working_directory_preserves_hold(
