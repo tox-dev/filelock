@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__lazy_modules__ = ["filelock._filesystem", "pathlib", "secrets", "warnings"]
+__lazy_modules__ = ["pathlib", "secrets", "warnings"]
 
 import os
 import secrets

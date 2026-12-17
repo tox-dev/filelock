@@ -7,13 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     assert __spec__ is not None
 
-__lazy_modules__ = [
-    "pathlib",
-    "types",
-    f"{__spec__.parent}._fork",
-    f"{__spec__.parent}._registry",
-    f"{__spec__.parent}._shutdown",
-]
+__lazy_modules__ = ["pathlib", "types", f"{__spec__.parent}._registry"]
 
 import os
 from abc import ABCMeta

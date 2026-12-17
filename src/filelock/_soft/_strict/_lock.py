@@ -12,7 +12,6 @@ __spec__ = cast("ModuleSpec", __spec__)
 __lazy_modules__ = [
     "concurrent.futures",
     "contextlib",
-    "filelock._filesystem",
     "pathlib",
     "secrets",
     "threading",

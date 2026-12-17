@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from importlib.machinery import ModuleSpec
-
     from ._async import AsyncAcquireSoftReadWriteReturnProxy, AsyncSoftReadWriteLock
 
-__spec__ = cast("ModuleSpec", __spec__)
-
-__lazy_modules__ = ["importlib", f"{__spec__.parent}._lock"]
+__lazy_modules__ = ["importlib"]
 
 from importlib import import_module
 

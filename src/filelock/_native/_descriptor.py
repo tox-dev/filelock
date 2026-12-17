@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 __spec__ = cast("ModuleSpec", __spec__)
 
-__lazy_modules__ = ["filelock._core", "threading", f"{__spec__.parent}._unix", f"{__spec__.parent}._windows"]
+__lazy_modules__ = ["filelock._core", "threading", f"{__spec__.parent}._unix"]
 
 import sys
 import time

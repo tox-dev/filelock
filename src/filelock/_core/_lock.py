@@ -7,15 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     assert __spec__ is not None
 
-__lazy_modules__ = [
-    "inspect",
-    "threading",
-    "warnings",
-    "weakref",
-    f"{__spec__.parent}._fork",
-    f"{__spec__.parent}._shutdown",
-    f"{__spec__.parent}._state",
-]
+__lazy_modules__ = ["inspect", "threading", "warnings", "weakref", f"{__spec__.parent}._state"]
 
 import contextlib
 import inspect

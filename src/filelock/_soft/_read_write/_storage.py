@@ -2,15 +2,7 @@
 
 from __future__ import annotations
 
-__lazy_modules__ = [
-    "filelock._filesystem",
-    "filelock._identity",
-    "filelock._soft",
-    "itertools",
-    "math",
-    "pathlib",
-    "secrets",
-]
+__lazy_modules__ = ["filelock._identity", "filelock._soft", "itertools", "math", "pathlib", "secrets"]
 
 import errno
 import os

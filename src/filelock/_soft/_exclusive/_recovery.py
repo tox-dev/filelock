@@ -2,15 +2,7 @@
 
 from __future__ import annotations
 
-__lazy_modules__ = [
-    "contextlib",
-    "filelock._filesystem",
-    "filelock._identity",
-    "filelock._soft",
-    "pathlib",
-    "secrets",
-    "typing",
-]
+__lazy_modules__ = ["contextlib", "filelock._identity", "filelock._soft", "pathlib", "secrets", "typing"]
 
 import os
 import re

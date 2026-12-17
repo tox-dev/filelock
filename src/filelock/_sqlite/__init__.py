@@ -2,12 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    assert __spec__ is not None
-
-__lazy_modules__ = ["importlib", f"{__spec__.parent}._lock"]
+__lazy_modules__ = ["importlib"]
 
 from importlib import import_module
 from typing import TYPE_CHECKING

@@ -2,16 +2,7 @@
 
 from __future__ import annotations
 
-__lazy_modules__ = [
-    "collections",
-    "contextlib",
-    "filelock._filesystem",
-    "filelock._identity",
-    "hashlib",
-    "secrets",
-    "tempfile",
-    "threading",
-]
+__lazy_modules__ = ["collections", "contextlib", "filelock._identity", "hashlib", "secrets", "tempfile", "threading"]
 
 import hashlib
 import os

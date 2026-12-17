@@ -11,7 +11,6 @@ __spec__ = cast("ModuleSpec", __spec__)
 
 __lazy_modules__ = [
     "filelock._core",
-    "filelock._filesystem",
     "filelock._identity",
     "functools",
     "itertools",

@@ -9,7 +9,6 @@ if TYPE_CHECKING:
 
 __lazy_modules__ = [
     "contextlib",
-    "filelock._filesystem",
     "filelock._identity",
     "math",
     "pathlib",

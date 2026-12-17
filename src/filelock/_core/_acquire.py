@@ -8,13 +8,10 @@ if TYPE_CHECKING:
     assert __spec__ is not None
 
 __lazy_modules__ = [
-    "filelock._filesystem",
     "secrets",
     "threading",
     f"{__spec__.parent}._errors",
-    f"{__spec__.parent}._fork",
     f"{__spec__.parent}._registry",
-    f"{__spec__.parent}._shutdown",
     f"{__spec__.parent}._state",
 ]
 

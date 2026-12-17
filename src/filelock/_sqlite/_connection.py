@@ -7,15 +7,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     assert __spec__ is not None
 
-__lazy_modules__ = [
-    "collections",
-    "filelock._filesystem",
-    "itertools",
-    "pathlib",
-    "threading",
-    f"{__spec__.parent}._fork",
-    f"{__spec__.parent}._links",
-]
+__lazy_modules__ = ["collections", "itertools", "pathlib", "threading", f"{__spec__.parent}._links"]
 
 import os
 import pathlib

@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 __spec__ = cast("ModuleSpec", __spec__)
 
-__lazy_modules__ = [f"{__spec__.parent}._directories", f"{__spec__.parent}._handles"]
+__lazy_modules__ = [f"{__spec__.parent}._handles"]
 
 import sys
 

@@ -12,7 +12,6 @@ __spec__ = cast("ModuleSpec", __spec__)
 __lazy_modules__ = [
     "contextlib",
     "filelock._core",
-    "filelock._filesystem",
     "pathlib",
     "tempfile",
     f"{__spec__.parent}._claims",

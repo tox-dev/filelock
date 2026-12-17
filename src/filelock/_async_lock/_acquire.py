@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 __spec__ = cast("ModuleSpec", __spec__)
 
-__lazy_modules__ = ["asyncio", "filelock._filesystem", "functools", "inspect", f"{__spec__.parent}._executor"]
+__lazy_modules__ = ["asyncio", "functools", "inspect", f"{__spec__.parent}._executor"]
 
 import asyncio
 import functools
