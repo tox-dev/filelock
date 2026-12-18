@@ -272,7 +272,7 @@ class _ConstructorSignature:
     def supported(
         self, cls_name: str, params: dict[str, LockInitValue | ExtraValue]
     ) -> dict[str, LockInitValue | ExtraValue]:
-        if self._accepts_kwargs:
+        if self._accepts_kwargs or self._accepted.issuperset(params):
             return params
         if unsupported := sorted(
             name
