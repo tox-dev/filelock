@@ -713,8 +713,13 @@ writes ``filelock: fork child exits: ...`` to stderr and leaves through ``os._ex
 half-finished descriptor state, so no ``atexit`` handler or ``finally`` block runs in it. An operation that never
 finishes delays every later fork by the same 30 seconds.
 
-On Linux and Android, a child in a new PID namespace can have the same numeric PID as its parent. The child
-invalidates inherited locks even in that case. Construct a new lock in the child before acquiring it. If you register
+If a native extension forks without running :func:`os.register_at_fork` hooks, filelock detects a changed process ID
+when the child constructs a lock. Construct it on the thread that forked, **before starting worker threads**. This
+clears that thread's inherited lock state and the singleton cache. A worker that performs the reset first leaves the
+forking thread's lock counts intact. A concurrent constructor can also reuse a singleton from the parent.
+
+On Linux and Android, a child in a new PID namespace can have the same numeric PID as its parent. With Python's fork
+hooks, the child still invalidates inherited locks. Construct a new lock before acquiring it. If you register
 a child callback before importing filelock, defer lock operations until after the fork when procfs is unavailable.
 Such a callback runs before filelock can invalidate inherited locks with matching PIDs.
 

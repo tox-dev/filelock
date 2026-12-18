@@ -172,3 +172,68 @@ def test_dynamic_lock_class_can_be_collected() -> None:
     gc.collect()
 
     assert class_ref() is None
+
+
+@NEEDS_FORK
+def test_c_level_fork_resets_locks_and_singleton_registries(tmp_path: Path) -> None:  # pragma: win32 no cover
+    script = """
+import ctypes
+import os
+import sys
+
+from filelock import FileLock, Timeout
+
+path = sys.argv[1]
+with FileLock(path, is_singleton=True) as parent_lock:
+    pid = ctypes.CDLL(None).fork()
+    if pid == 0:
+        child_lock = FileLock(path, is_singleton=True)
+        print(child_lock is parent_lock, parent_lock.is_locked, parent_lock.lock_counter, flush=True)
+        try:
+            child_lock.acquire(blocking=False)
+        except Timeout:
+            os._exit(0)
+        os._exit(1)
+
+    _, status = os.waitpid(pid, 0)
+sys.exit(os.waitstatus_to_exitcode(status))
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "c-fork.lock")],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert (result.returncode, result.stdout, result.stderr) == (0, "False False 0\n", "")
+
+
+def test_process_change_refreshes_constructor_options(tmp_path: Path) -> None:
+    # A simulated process change would invalidate unrelated locks in the test runner.
+    script = """
+import os
+import sys
+
+from filelock import FileLock
+
+class CustomLock(FileLock):
+    def __init__(self, lock_file: str) -> None:
+        super().__init__(lock_file)
+
+path = sys.argv[1]
+CustomLock(path)
+del CustomLock.__init__
+child_pid = os.getpid() + 1
+os.getpid = lambda: child_pid
+print(CustomLock(path, timeout=7).timeout)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "constructor.lock")],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert (result.stdout, result.stderr) == ("7.0\n", "")
