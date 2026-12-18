@@ -143,6 +143,13 @@ def test_lazy_import_missing_runtime_type_does_not_raise_at_exit() -> None:  # p
     ).stderr
 
 
+@pytest.mark.parametrize("wrapper", ["AsyncReadWriteLock", "AsyncSoftReadWriteLock"])
+def test_unused_async_wrapper_exits_cleanly(wrapper: str) -> None:
+    script = f"from filelock import {wrapper}, FileLock; FileLock('a')"
+    result = subprocess.run([sys.executable, "-c", script], check=True, capture_output=True, text=True)
+    assert not result.stderr
+
+
 _DAEMON_LOOP: Final[str] = (
     "loop = asyncio.new_event_loop(); threading.Thread(target=loop.run_forever, daemon=True).start()\n"
 )

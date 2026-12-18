@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-__lazy_modules__ = ["concurrent.futures", "sqlite3"]
+__lazy_modules__ = ["concurrent", "sqlite3"]
 
 import os
 import sqlite3
 import typing
-from concurrent.futures import ThreadPoolExecutor
+from concurrent import futures
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
@@ -24,7 +24,6 @@ from ._lock import ReadWriteLock
 if TYPE_CHECKING:
     import asyncio
     from collections.abc import AsyncGenerator
-    from concurrent import futures
     from typing import Literal
 
 
@@ -57,7 +56,7 @@ class AsyncReadWriteLock(AsyncReadWriteBase[ReadWriteLock]):
         self._fork_invalidated = False
         with fork_transition():
             self._bind(ReadWriteLock(lock_file, timeout, blocking=blocking, is_singleton=is_singleton), loop, executor)
-            self._executor = ThreadPoolExecutor(max_workers=1) if executor is None else executor
+            self._executor = futures.ThreadPoolExecutor(max_workers=1) if executor is None else executor
             # The child reset needs a fully initialized executor.
             register_fork_object(self)
             if os.getpid() != self._creator_pid:  # pragma: forked child

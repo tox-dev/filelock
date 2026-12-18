@@ -10,10 +10,10 @@ if TYPE_CHECKING:
 
 __spec__ = cast("ModuleSpec", __spec__)
 
-__lazy_modules__ = ["concurrent.futures", f"{__spec__.parent}._hold"]
+__lazy_modules__ = ["concurrent", f"{__spec__.parent}._hold"]
 
 import os
-from concurrent.futures import ThreadPoolExecutor
+from concurrent import futures
 from contextlib import asynccontextmanager
 
 from filelock._async_lock import AsyncReadWriteBase, AsyncReadWriteProxy
@@ -25,7 +25,6 @@ from ._lock import SoftReadWriteLock
 if TYPE_CHECKING:
     import asyncio
     from collections.abc import AsyncGenerator, Callable
-    from concurrent import futures
     from typing import Literal
 
     from filelock import LeaseCompromise
@@ -78,7 +77,7 @@ class AsyncSoftReadWriteLock(AsyncReadWriteBase[SoftReadWriteLock]):
             on_compromise=on_compromise,
         )
         self._bind(lock, loop, executor)
-        self._executor = ThreadPoolExecutor(max_workers=1) if executor is None else executor
+        self._executor = futures.ThreadPoolExecutor(max_workers=1) if executor is None else executor
         register_fork_object(self)
 
     @property
