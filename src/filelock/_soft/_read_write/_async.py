@@ -20,7 +20,7 @@ from filelock._async_lock import AsyncReadWriteBase, AsyncReadWriteProxy
 from filelock._core import ensure_current_process, override, register_fork_object
 
 from ._hold import lost_hold_error
-from ._lock import SoftReadWriteLock
+from ._lock import DEFAULT_HEARTBEAT, DEFAULT_POLL, SoftReadWriteLock
 
 if TYPE_CHECKING:
     import asyncio
@@ -41,12 +41,14 @@ class AsyncSoftReadWriteLock(AsyncReadWriteBase[SoftReadWriteLock]):
     :param timeout: seconds to wait, or ``-1`` to wait indefinitely
     :param blocking: raise :class:`~filelock.Timeout` immediately on contention when false
     :param is_singleton: share the backend and its task holds across wrappers for this path
-    :param heartbeat_interval: seconds between heartbeat refreshes
+    :param heartbeat_interval: seconds between heartbeat refreshes (default 30)
     :param stale_threshold: seconds to wait before evicting an unchanged holder, defaulting to three heartbeat intervals
-    :param poll_interval: seconds between retries
+    :param poll_interval: seconds between retries (default 0.25)
     :param on_compromise: callback on the heartbeat thread when the hold is lost
     :param loop: event loop for executor calls, defaulting to the running loop
     :param executor: caller-owned executor. The default is a dedicated worker joined by :meth:`close`.
+    :raises ValueError: a singleton has different timeout or blocking settings, or a supplied callback or interval
+        differs from its cached value. Omitted intervals keep their cached values.
 
     .. versionadded:: 3.27.0
     """
@@ -58,9 +60,9 @@ class AsyncSoftReadWriteLock(AsyncReadWriteBase[SoftReadWriteLock]):
         *,
         blocking: bool = True,
         is_singleton: bool = True,
-        heartbeat_interval: float = 30.0,
+        heartbeat_interval: float = DEFAULT_HEARTBEAT,
         stale_threshold: float | None = None,
-        poll_interval: float = 0.25,
+        poll_interval: float = DEFAULT_POLL,
         on_compromise: Callable[[LeaseCompromise], None] | None = None,
         loop: asyncio.AbstractEventLoop | None = None,
         executor: futures.Executor | None = None,
