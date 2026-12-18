@@ -209,7 +209,8 @@ def test_private_link_refuses_a_directory_swapped_in_before_it_opens(
     ) -> str:
         directory: Final[Path] = Path(mkdtemp(prefix=prefix, dir=dir))
         directory.rename(tmp_path / "aside")
-        directory.mkdir(mode=0o755)
+        directory.mkdir()
+        directory.chmod(0o755)
         (directory / "notes.txt").write_text("keep")
         swapped_in.append(directory)
         return str(directory)
