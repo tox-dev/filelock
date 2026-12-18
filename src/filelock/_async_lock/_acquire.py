@@ -95,7 +95,7 @@ class AsyncAcquisition(AsyncRelease):
         acquire_future = self._start_internal_method(
             self._acquire_with_fork_tracking_async
             if iscoroutinefunction(self._acquire)
-            else self._break_expired_and_acquire
+            else self._acquire_with_fork_tracking
         )
         try:
             await wait_until_done(acquire_future)
@@ -135,10 +135,11 @@ class AsyncAcquisition(AsyncRelease):
             await self._rollback_backend_cancelled_acquire(acquire_error)
 
     async def _acquire_with_fork_tracking_async(self) -> None:
-        self._try_break_expired_lock()
         with fork_transition(self):
             try:
-                await cast("Callable[[], Awaitable[None]]", self._acquire)()
+                self._try_break_expired_lock()
+                if not self.is_locked:
+                    await cast("Callable[[], Awaitable[None]]", self._acquire)()
             except BaseException as acquisition_error:
                 await self._rollback_failed_acquire_async(acquisition_error)
                 raise
@@ -215,11 +216,6 @@ class AsyncAcquisition(AsyncRelease):
                 raise_body_and_release(callback_error, release_error)
             callback_error.__context__ = callback_context
             raise
-
-    def _break_expired_and_acquire(self) -> None:
-        # Runs as one backend call so the lifetime check's lstat and unlink stay off the event loop with the acquire.
-        self._try_break_expired_lock()
-        self._acquire_with_fork_tracking()
 
     async def _undo_async_acquire(self) -> None:
         self._mark_rollback_tried()

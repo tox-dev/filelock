@@ -149,7 +149,6 @@ class LockAcquisition(LockRelease):
             self._raise_if_inherited()
             self._raise_if_voided()
             if not self.is_locked:
-                self._try_break_expired_lock()
                 _LOGGER.debug("Attempting to acquire lock %s on %s", lock_id, lock_filename)
                 self._context.lock_generation += 1
                 self._acquire_with_fork_tracking()
@@ -179,14 +178,12 @@ class LockAcquisition(LockRelease):
             msg = f"{type(self).__name__} on {self.lock_file} was inherited across fork; construct a new instance"
             raise RuntimeError(msg)
 
-    def _try_break_expired_lock(self) -> None:
-        # Only existence locks reclaim expired markers.
-        ...
-
     def _acquire_with_fork_tracking(self) -> None:
         with fork_transition(self):
             try:
-                self._acquire()
+                self._try_break_expired_lock()
+                if not self.is_locked:
+                    self._acquire()
             except BaseException as acquisition_error:
                 self._rollback_failed_acquire(acquisition_error)
                 raise
@@ -197,6 +194,10 @@ class LockAcquisition(LockRelease):
                 raise
         if self.is_locked:
             self._invoke_on_acquired()
+
+    def _try_break_expired_lock(self) -> None:
+        # Only existence locks reclaim expired markers.
+        ...
 
     @abstractmethod
     def _acquire(self) -> None:
