@@ -44,7 +44,7 @@ class LockRelease(LockState):
                 raise
             raise_body_and_release(body_error, release_error)
 
-    def release(self, force: bool = False) -> None:  # ruff:ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument]  # public API: positional bool kept for backwards compatibility
+    def release(self, force: bool = False) -> None:  # ruff:ignore[boolean-annotated-positional-parameter, boolean-positional-parameter-default]  # public API: positional bool kept for backwards compatibility
         """
         Release one acquisition. The final release unlocks the file and may remove its pathname.
 

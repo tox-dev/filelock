@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-class Timeout(TimeoutError):  # ruff:ignore[error-suffix-on-exception-name]  # public exception name; renaming breaks the API
+class Timeout(TimeoutError):  # ruff:ignore[exception-class-without-error-suffix]  # public exception name; renaming breaks the API
     """
     Raised when the lock could not be acquired in *timeout* seconds.
 
@@ -77,7 +77,7 @@ class ReleasePendingError(TimeoutError):
         self._wait(timeout)
 
 
-class LeaseSettingsMismatch(ValueError):  # ruff:ignore[error-suffix-on-exception-name]  # public exception name; renaming breaks the API
+class LeaseSettingsMismatch(ValueError):  # ruff:ignore[exception-class-without-error-suffix]  # public exception name; renaming breaks the API
     """A lease contender disagrees with the published claim about how long the lease lasts."""
 
 
@@ -156,7 +156,7 @@ def raise_chained_errors(first_error: BaseException, second_error: BaseException
     first_context = first_error.__context__
     try:
         raise first_error  # ruff:ignore[raise-within-try]  # the second raise needs this error as implicit context
-    except BaseException:  # ruff:ignore[blind-except]  # first_error may be a control-flow exception
+    except BaseException:  # ruff:ignore[catch-exception-or-base-exception]  # first_error may be a control-flow exception
         first_error.__context__ = first_context
         try:
             raise second_error  # ruff:ignore[raise-within-try]  # the handler makes the chain interpreter-independent

@@ -88,7 +88,7 @@ class _SoftRWMeta(type):
     _instances_under_construction: set[str]
 
     @override
-    def __call__(  # ruff:ignore[too-many-arguments]  # forwards the public constructor's documented parameters
+    def __call__(  # ruff:ignore[too-many-parameters]  # forwards the public constructor's documented parameters
         cls: type[_SoftLock],
         lock_file: str | os.PathLike[str],
         timeout: float = -1,
@@ -226,13 +226,13 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         cls._reset_singletons()
         register_fork_class(cls)
 
-    def __init__(  # ruff:ignore[too-many-arguments]  # public constructor: one parameter per documented lock option
+    def __init__(  # ruff:ignore[too-many-parameters]  # public constructor: one parameter per documented lock option
         self,
         lock_file: str | os.PathLike[str],
         timeout: float = -1,
         *,
         blocking: bool = True,
-        is_singleton: bool = True,  # ruff:ignore[unused-method-argument]  # consumed by the singleton metaclass
+        is_singleton: bool = True,  # ruff:ignore[unused-method-parameter]  # consumed by the singleton metaclass
         heartbeat_interval: float = DEFAULT_HEARTBEAT,
         stale_threshold: float | None = None,
         poll_interval: float = DEFAULT_POLL,

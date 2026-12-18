@@ -205,7 +205,7 @@ def test_private_link_refuses_a_directory_swapped_in_before_it_opens(
     def create_then_swap(
         *,
         prefix: str,
-        dir: Path,  # ruff:ignore[builtin-argument-shadowing]  # matches mkdtemp
+        dir: Path,  # ruff:ignore[builtin-parameter-shadowing]  # matches mkdtemp
     ) -> str:
         directory: Final[Path] = Path(mkdtemp(prefix=prefix, dir=dir))
         directory.rename(tmp_path / "aside")
@@ -314,7 +314,7 @@ def test_private_link_refuses_a_watched_swapped_directory(
     def create_then_swap(
         *,
         prefix: str,
-        dir: Path,  # ruff:ignore[builtin-argument-shadowing]  # matches mkdtemp
+        dir: Path,  # ruff:ignore[builtin-parameter-shadowing]  # matches mkdtemp
     ) -> str:
         directory = Path(mkdtemp(prefix=prefix, dir=dir))
         watched.rename(directory)
@@ -384,7 +384,7 @@ def created_directories(mocker: MockerFixture) -> list[Path]:
     def create_directory(
         *,
         prefix: str,
-        dir: Path,  # ruff:ignore[builtin-argument-shadowing]  # matches mkdtemp
+        dir: Path,  # ruff:ignore[builtin-parameter-shadowing]  # matches mkdtemp
     ) -> str:
         directory: Final[str] = mkdtemp(prefix=prefix, dir=dir)
         directories.append(Path(directory))
@@ -402,7 +402,7 @@ def loosened_directories(mocker: MockerFixture) -> list[Path]:
     def create_with_group_access(
         *,
         prefix: str,
-        dir: Path,  # ruff:ignore[builtin-argument-shadowing]  # matches mkdtemp
+        dir: Path,  # ruff:ignore[builtin-parameter-shadowing]  # matches mkdtemp
     ) -> str:
         # Stands in for an inheritable ACL entry that grants the group access to every new directory.
         directory: Final[Path] = Path(mkdtemp(prefix=prefix, dir=dir))

@@ -174,11 +174,11 @@ class AsyncReadWriteBase(ForkResettable, Generic[_Backend]):
                 await drain_future(acquire_future)
             except Timeout:
                 raise cancellation from None
-            except BaseException as error:  # ruff:ignore[blind-except]  # reported with the cancellation below
+            except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # reported with the cancellation below
                 raise_cancelled_error(cancellation, error)
             try:
                 await drain_future(self._submit(self._leave_backend))
-            except BaseException as error:  # ruff:ignore[blind-except]  # reported with the cancellation below
+            except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # reported with the cancellation below
                 raise_cancelled_error(cancellation, error)
             raise
         try:
@@ -222,7 +222,7 @@ class AsyncReadWriteBase(ForkResettable, Generic[_Backend]):
             if not self._closed:
                 try:
                     await self.release(force=True)
-                except BaseException as error:  # ruff:ignore[blind-except]  # chain cleanup errors
+                except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # chain cleanup errors
                     raise_cancelled_error(cancellation, error)
             raise cancellation
         self._raise_if_unusable()

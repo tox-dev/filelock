@@ -46,7 +46,7 @@ HeartbeatOutcome = Literal["ok", "lost", "transient"]
 
 
 class Participant:
-    def __init__(  # ruff:ignore[too-many-arguments]  # the lock binds shared storage once per instance
+    def __init__(  # ruff:ignore[too-many-parameters]  # the lock binds shared storage once per instance
         self,
         files: RecordFiles,
         root: str,

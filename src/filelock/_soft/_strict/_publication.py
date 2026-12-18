@@ -114,13 +114,13 @@ def publish_record(
         try:
             if directory_fd is not None:  # pragma: needs dir-fd
                 os.close(directory_fd)
-        except BaseException as close_error:  # ruff:ignore[blind-except]  # pragma: needs dir-fd  # preserve publication and directory cleanup errors
+        except BaseException as close_error:  # ruff:ignore[catch-exception-or-base-exception]  # pragma: needs dir-fd  # preserve publication and directory cleanup errors
             raise_cleanup_errors("strict publication directory cleanup failed", publication_error, close_error)
         raise
     if directory_fd is not None:  # pragma: needs dir-fd
         try:
             os.close(directory_fd)
-        except BaseException as close_error:  # ruff:ignore[blind-except]  # a claim's caller recorded its path before publishing
+        except BaseException as close_error:  # ruff:ignore[catch-exception-or-base-exception]  # a claim's caller recorded its path before publishing
             return close_error
     return None
 
@@ -239,7 +239,7 @@ def _close_and_unlink_private_record(
     close_error: BaseException | None = None
     try:
         os.close(private_fd)
-    except BaseException as error:  # ruff:ignore[blind-except]  # returned for grouping with unlink failures
+    except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # returned for grouping with unlink failures
         close_error = error
     unlink_error: BaseException | None = None
     try:
@@ -250,7 +250,7 @@ def _close_and_unlink_private_record(
                 unlink_relative(directory_ref, private_name)
     except FileNotFoundError:
         pass
-    except BaseException as error:  # ruff:ignore[blind-except]  # returned for grouping with close failures
+    except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # returned for grouping with close failures
         unlink_error = error
     return close_error, unlink_error
 
@@ -286,12 +286,12 @@ def unlink_in_directory(
         except BaseException as unlink_error:  # preserve unlink and directory cleanup errors
             try:
                 os.close(directory_fd)
-            except BaseException as close_error:  # ruff:ignore[blind-except]  # preserve unlink and directory cleanup errors
+            except BaseException as close_error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve unlink and directory cleanup errors
                 raise_cleanup_errors("strict unlink directory cleanup failed", unlink_error, close_error)
             raise
         try:
             os.close(directory_fd)
-        except BaseException as close_error:  # ruff:ignore[blind-except]  # caller commits the removed path before raising
+        except BaseException as close_error:  # ruff:ignore[catch-exception-or-base-exception]  # caller commits the removed path before raising
             return close_error
         return None
     if sys.platform != "win32":  # pragma: win32 no cover
@@ -345,7 +345,7 @@ def unlink_owner_path_result(
             return True, unlink_in_directory(claim_directory, name)
     except FileNotFoundError:
         return True, None
-    except BaseException as error:  # ruff:ignore[blind-except]  # keep ownership when unlink did not commit
+    except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # keep ownership when unlink did not commit
         return False, error
 
 
@@ -359,12 +359,12 @@ def link_no_replace(  # pragma: win32 no cover
         except BaseException as link_error:  # preserve link and directory cleanup errors
             try:
                 os.close(directory_fd)
-            except BaseException as close_error:  # ruff:ignore[blind-except]  # preserve link and directory cleanup errors
+            except BaseException as close_error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve link and directory cleanup errors
                 raise_cleanup_errors("strict link directory cleanup failed", link_error, close_error)
             raise
         try:
             os.close(directory_fd)
-        except BaseException as close_error:  # ruff:ignore[blind-except]  # the caller recorded the held path before linking
+        except BaseException as close_error:  # ruff:ignore[catch-exception-or-base-exception]  # the caller recorded the held path before linking
             return close_error
         return None
     with pin_claim_directory(directory):  # pragma: win32 cover

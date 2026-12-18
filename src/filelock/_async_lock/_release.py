@@ -98,7 +98,7 @@ class AsyncRelease(BaseFileLock):
             raise_body_and_release(body_error, release_error)
 
     @override
-    async def release(self, force: bool = False) -> None:  # ty: ignore[incompatible-method-override]  # ruff:ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument]  # public API: positional bool kept for backwards compatibility
+    async def release(self, force: bool = False) -> None:  # ty: ignore[incompatible-method-override]  # ruff:ignore[boolean-annotated-positional-parameter, boolean-positional-parameter-default]  # public API: positional bool kept for backwards compatibility
         """
         Release one lock level. The final release unlocks the file and may delete it, depending on the platform.
 
@@ -152,7 +152,7 @@ class AsyncRelease(BaseFileLock):
         except asyncio.CancelledError as cancellation:
             try:
                 await drain_future(release_future)
-            except BaseException as release_error:  # ruff:ignore[blind-except]  # cancellation and backend failure must both surface
+            except BaseException as release_error:  # ruff:ignore[catch-exception-or-base-exception]  # cancellation and backend failure must both surface
                 self._commit_release_if_released()
                 self._raise_cancelled_errors(_ASYNC_RELEASE_CANCELLATION_ERRORS, cancellation, release_error)
             self._commit_release()

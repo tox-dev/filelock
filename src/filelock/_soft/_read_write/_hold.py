@@ -104,7 +104,7 @@ class HoldLifecycle:
                 self._losses.latest = None
                 try:
                     hold.heartbeat_thread.start()
-                except BaseException as error:  # ruff:ignore[blind-except]  # clear the slot below and re-raise
+                except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # clear the slot below and re-raise
                     self._hold = None
                     start_error = error
         if start_error is not None:
@@ -146,7 +146,7 @@ class Hold:
         # Retry transient filesystem errors until a peer could evict this hold before its next refresh.
         try:
             outcome, error = self.participant.heartbeat()
-        except Exception as failure:  # ruff:ignore[blind-except]  # the thread would end with the hold still published
+        except Exception as failure:  # ruff:ignore[catch-exception-or-base-exception]  # the thread would end with the hold still published
             report(self, "refresh-failed", failure)
             return False
         if outcome == "ok":

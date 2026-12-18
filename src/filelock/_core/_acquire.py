@@ -211,16 +211,16 @@ class LockAcquisition(LockRelease):
         tracking_error: BaseException | None = None
         try:
             self._register_context_descriptor()
-        except BaseException as error:  # ruff:ignore[blind-except]  # preserve registration and acquisition failures
+        except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve registration and acquisition failures
             registration_error = error
             try:
                 # Rollback may fail too; retain the fd so a child can close it without another identity probe.
                 self._register_unverified_context_descriptor()
-            except BaseException as error:  # ruff:ignore[blind-except]  # pragma: no cover - allocation/control-flow during fallback
+            except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # pragma: no cover - allocation/control-flow during fallback
                 tracking_error = error
         try:
             self._release_with_fork_tracking()
-        except BaseException as rollback_error:  # ruff:ignore[blind-except]  # preserve rollback and acquisition failures
+        except BaseException as rollback_error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve rollback and acquisition failures
             raise_cleanup_errors(
                 "lock acquisition cleanup failed",
                 acquisition_error,
@@ -243,11 +243,11 @@ class LockAcquisition(LockRelease):
         try:
             # Rollback may fail too; retain the fd so a child can close it without another identity probe.
             self._register_unverified_context_descriptor()
-        except BaseException as error:  # ruff:ignore[blind-except]  # pragma: no cover - allocation/control-flow during fallback
+        except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # pragma: no cover - allocation/control-flow during fallback
             tracking_error = error
         try:
             self._release_with_fork_tracking()
-        except BaseException as rollback_error:  # ruff:ignore[blind-except]  # preserve rollback and registration failures
+        except BaseException as rollback_error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve rollback and registration failures
             raise_cleanup_errors(
                 "descriptor registration cleanup failed", registration_error, tracking_error, rollback_error
             )
@@ -267,7 +267,7 @@ class LockAcquisition(LockRelease):
             callback_context = callback_error.__context__
             try:
                 self._release_with_fork_tracking()
-            except BaseException as release_error:  # ruff:ignore[blind-except]  # both errors surface via the group below
+            except BaseException as release_error:  # ruff:ignore[catch-exception-or-base-exception]  # both errors surface via the group below
                 raise_body_and_release(callback_error, release_error)
             callback_error.__context__ = callback_context
             raise
@@ -292,7 +292,7 @@ class LockAcquisition(LockRelease):
             return True
         return False
 
-    def _unprobeable_holder(self) -> str | None:  # ruff:ignore[no-self-use]  # existence locks override it
+    def _unprobeable_holder(self) -> str | None:  # ruff:ignore[unused-self]  # existence locks override it
         return None
 
     def _poll_delay(self, poll_interval: float, attempt: int) -> float:

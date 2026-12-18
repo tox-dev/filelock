@@ -290,7 +290,7 @@ class _MemoryFiles(RecordFiles):
         return 0, 0
 
     @override
-    def create(self, path: str, data: bytes, *, epoch: bytes | None, durable: bool = False) -> bool:  # ruff:ignore[unused-method-argument]  # memory has no storage to flush
+    def create(self, path: str, data: bytes, *, epoch: bytes | None, durable: bool = False) -> bool:  # ruff:ignore[unused-method-parameter]  # memory has no storage to flush
         if not self._holds_epoch(path, epoch):  # pragma: no cover  # a reset between reading and staging is rare
             self._scheduler.yield_turn()
             return False
@@ -298,7 +298,7 @@ class _MemoryFiles(RecordFiles):
         return True
 
     @override
-    def overwrite(self, path: str, data: bytes, identity: tuple[int, int], header: bytes) -> bool:  # ruff:ignore[unused-method-argument]  # nothing here swaps one file for another
+    def overwrite(self, path: str, data: bytes, identity: tuple[int, int], header: bytes) -> bool:  # ruff:ignore[unused-method-parameter]  # nothing here swaps one file for another
         self._scheduler.yield_turn()
         if (
             _key(path) not in self.files
@@ -324,7 +324,7 @@ class _MemoryFiles(RecordFiles):
         return [PurePosixPath(name).name for name in names if str(PurePosixPath(name).parent) == _key(path)]
 
     @override
-    def prepare(self, root: str, *, force: bool = False) -> None:  # ruff:ignore[unused-method-argument]  # nothing to create in memory
+    def prepare(self, root: str, *, force: bool = False) -> None:  # ruff:ignore[unused-method-parameter]  # nothing to create in memory
         self._scheduler.yield_turn()
 
     @override

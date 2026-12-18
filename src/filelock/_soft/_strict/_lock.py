@@ -151,7 +151,7 @@ class StrictSoftFileLock(TimedReleaseLock):
         except BaseException as inspection_error:  # preserve inspection and descriptor cleanup errors
             try:
                 os.close(sentinel_fd)
-            except BaseException as close_error:  # ruff:ignore[blind-except]  # preserve inspection and descriptor cleanup errors
+            except BaseException as close_error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve inspection and descriptor cleanup errors
                 raise_cleanup_errors("strict sentinel inspection cleanup failed", inspection_error, close_error)
             raise
         self._mark_descriptor_pending(sentinel_fd, sentinel_identity)
@@ -303,7 +303,7 @@ class StrictSoftFileLock(TimedReleaseLock):
             state.claim_descriptors = None
             try:
                 protection.close()
-            except BaseException as close_error:  # ruff:ignore[blind-except]  # preserve claim cleanup failures
+            except BaseException as close_error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve claim cleanup failures
                 errors.append(close_error)
         if self._finalizing:
             # Finalization cannot retry withdrawal or report its errors, but must still close the descriptor.
@@ -340,7 +340,7 @@ class StrictSoftFileLock(TimedReleaseLock):
             self._context.pending_lock_file_fd = self._context.pending_lock_file_fd_identity = None
             try:
                 self._close_released_fd(fd, default_suppresses=False)
-            except BaseException as close_error:  # ruff:ignore[blind-except]  # preserve claim and sentinel cleanup errors
+            except BaseException as close_error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve claim and sentinel cleanup errors
                 errors.append(close_error)
         if (
             sys.platform == "win32" and errors and isinstance(acquisition_error, BaseExceptionGroup)
@@ -371,7 +371,7 @@ class StrictSoftFileLock(TimedReleaseLock):
                 return
             try:
                 pending.set_result(self._unlink_owner_claims(state))
-            except BaseException as error:  # ruff:ignore[blind-except]  # return the worker's failure to the owner
+            except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # return the worker's failure to the owner
                 pending.set_exception(error)
 
         worker = Thread(target=withdraw, name="filelock-claim-withdrawal", daemon=True)
@@ -436,7 +436,7 @@ class StrictSoftFileLock(TimedReleaseLock):
         self._mark_descriptor_released()
         try:
             self._close_released_fd(fd, default_suppresses=False)
-        except BaseException as close_error:  # ruff:ignore[blind-except]  # preserve claim and sentinel cleanup errors
+        except BaseException as close_error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve claim and sentinel cleanup errors
             errors.append(close_error)
         if errors:
             raise_recorded_errors("strict release cleanup failed", errors)

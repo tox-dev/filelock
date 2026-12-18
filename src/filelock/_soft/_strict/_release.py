@@ -102,7 +102,7 @@ class TimedReleaseLock(BaseFileLock):
                     self._context.current = state
                 # An observer can hold the shared transition gate while it waits for this result.
                 self._release_from_worker(state)
-            except BaseException as error:  # ruff: ignore[blind-except]  # propagate worker failures to the waiting owner
+            except BaseException as error:  # ruff: ignore[catch-exception-or-base-exception]  # propagate worker failures to the waiting owner
                 pending.set_exception(error)
             else:
                 self._thread_holds.pop(id(state), None)

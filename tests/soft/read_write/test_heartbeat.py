@@ -60,7 +60,7 @@ def test_dead_holder_evicted_by_contender(
             assert held.wait(timeout=PROCESS_DEADLINE)
             pid = holder.pid
             assert pid is not None
-            os.kill(pid, getattr(signal, "SIGKILL"))  # ruff:ignore[get-attr-with-constant] - signal.SIGKILL is POSIX-only
+            os.kill(pid, getattr(signal, "SIGKILL"))  # ruff:ignore[getattr-with-constant] - signal.SIGKILL is POSIX-only
             holder.join(timeout=PROCESS_DEADLINE)
             with getattr(lock, f"{contender_mode}_lock")(timeout=5):
                 hold = lock._hold

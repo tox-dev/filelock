@@ -154,7 +154,7 @@ def _resiliently(action: Callable[[], object]) -> str | None:
 def _attempt(action: Callable[[], object]) -> BaseException | None:
     try:
         action()
-    except Exception as error:  # ruff:ignore[blind-except] - the caller classifies transient versus terminal; a harness must not die
+    except Exception as error:  # ruff:ignore[catch-exception-or-base-exception] - the caller classifies transient versus terminal; a harness must not die
         return error
     return None
 

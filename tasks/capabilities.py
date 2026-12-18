@@ -170,7 +170,7 @@ def _propagates_a_cancellation_thrown_into_a_coroutine() -> bool:
         coroutine.throw(CancelledError())
     except CancelledError:
         return True
-    except BaseException:  # ruff:ignore[blind-except]  # whatever else a runtime substitutes counts as the deviation
+    except BaseException:  # ruff:ignore[catch-exception-or-base-exception]  # whatever else a runtime substitutes counts as the deviation
         return False
     return False  # pragma: no cover  # throwing into the suspended coroutine always raises
 

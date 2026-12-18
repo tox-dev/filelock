@@ -76,7 +76,7 @@ def test_subclass_compatibility(tmp_path: Path) -> None:
             mode: int = 0o644,
             thread_local: bool = True,
             my_param: int = 0,
-            **kwargs: dict[str, Any],  # ruff:ignore[unused-method-argument]  # matches the base constructor signature; extras are dropped
+            **kwargs: dict[str, Any],  # ruff:ignore[unused-method-parameter]  # matches the base constructor signature; extras are dropped
         ) -> None:
             super().__init__(lock_file, timeout, mode, thread_local, is_singleton=True)
             self.blocking = True
@@ -93,7 +93,7 @@ def test_subclass_compatibility(tmp_path: Path) -> None:
             mode: int = 0o644,
             thread_local: bool = True,
             my_param: int = 0,
-            **kwargs: dict[str, Any],  # ruff:ignore[unused-method-argument]  # matches the base constructor signature; extras are dropped
+            **kwargs: dict[str, Any],  # ruff:ignore[unused-method-parameter]  # matches the base constructor signature; extras are dropped
         ) -> None:
             super().__init__(lock_file, timeout, mode, thread_local, blocking=True, is_singleton=True)
             self.my_param = my_param

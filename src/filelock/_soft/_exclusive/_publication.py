@@ -212,7 +212,7 @@ class MarkerPublication(BaseFileLock):
             except BaseException as close_error:
                 try:
                     self._finish_marker_cleanup()
-                except BaseException as cleanup_error:  # ruff:ignore[blind-except]  # keep control-flow failures
+                except BaseException as cleanup_error:  # ruff:ignore[catch-exception-or-base-exception]  # keep control-flow failures
                     raise_grouped_errors(
                         "lock descriptor close and marker cleanup both failed",
                         close_error,
