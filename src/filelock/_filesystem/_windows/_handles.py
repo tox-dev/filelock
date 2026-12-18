@@ -199,6 +199,9 @@ if sys.platform == "win32":  # pragma: win32 cover
             path, DESIRED_ACCESS, attributes, FILE_SHARE_READ_WRITE, FILE_OPEN_IF, descriptor=mode_descriptor(mode)
         )
 
+    def mode_descriptor(mode: int) -> ctypes.c_void_p | None:
+        return owner_only_descriptor() if not mode & 0o077 else None
+
     @cache
     def owner_only_descriptor() -> ctypes.c_void_p:
         descriptor = ctypes.c_void_p()
@@ -207,16 +210,6 @@ if sys.platform == "win32":  # pragma: win32 cover
         ):  # pragma: no cover  # a constant string converts
             raise ctypes.WinError(ctypes.get_last_error())
         return descriptor
-
-    def mode_descriptor(mode: int) -> ctypes.c_void_p | None:
-        """
-        Pick the permission list a creation mode asks for.
-
-        :param mode: requested creation permissions
-        :returns: an owner-only permission list, or None to inherit the directory's entries
-        """
-        # Only a mode that denies group and other access can take a private DACL; a wider one has to inherit.
-        return owner_only_descriptor() if not mode & 0o077 else None
 
     def nt_create(  # ruff:ignore[too-many-arguments, too-many-positional-arguments]  # NtCreateFile's own knobs
         path: str,

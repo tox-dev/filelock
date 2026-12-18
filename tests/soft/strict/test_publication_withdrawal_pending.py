@@ -284,15 +284,13 @@ def _fail_the_doorway(mocker: MockerFixture) -> None:
         def fail_held_publish(
             private_path: Callable[[], str],
             public_path: str,
-            record: bytes,
+            record: tuple[bytes, int],
             descriptors: dict[str, int],
-            *,
-            mode: int,
             deadline: float | None,
         ) -> int:
             if Path(public_path).name.startswith("held-"):
                 raise OSError(EIO, "held link failed")
-            return real_publish(private_path, public_path, record, descriptors, mode=mode, deadline=deadline)
+            return real_publish(private_path, public_path, record, descriptors, deadline)
 
         mocker.patch(
             "filelock._soft._strict._lock.publish_deletable_claim", autospec=True, side_effect=fail_held_publish

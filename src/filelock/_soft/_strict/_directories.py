@@ -50,7 +50,7 @@ from ._claims import (
 if sys.platform == "win32":  # pragma: win32 cover
     from filelock._filesystem import (
         DirectoryPinBlockedError,
-        create_exclusive_record_fd,
+        create_exclusive_non_reparse_fd,
         pin_directory,
         unpin_directory,
     )
@@ -281,12 +281,13 @@ def filesystem_now(directory_ref: tuple[str, int | None], public_name: str) -> f
             unlink_private_record_once(directory_ref, probe)
 
 
-def open_relative(directory_ref: tuple[str, int | None], name: str, flags: int, mode: int) -> int:
+def open_relative(
+    directory_ref: tuple[str, int | None], name: str, flags: int, mode: int, opened: list[int] | None = None
+) -> int:
     directory, directory_fd = directory_ref
-    if sys.platform == "win32" and flags & os.O_CREAT:  # pragma: win32 cover
-        # Every caller creates a record exclusively, and os.open cannot ask for the permission list a mode needs.
-        return create_exclusive_record_fd(str(Path(directory, name)), mode)
-    return (  # pragma: win32 no cover  # the records Windows reads open through its own handle helpers
+    if sys.platform == "win32" and opened is not None:  # pragma: win32 cover
+        return create_exclusive_non_reparse_fd(str(Path(directory, name)), flags, mode, opened)
+    return (  # pragma: win32 no cover
         os.open(name, flags, mode, dir_fd=directory_fd)
         if directory_fd is not None
         else os.open(Path(directory, name), flags, mode)

@@ -44,9 +44,11 @@ def test_strict_soft_private_close_failure_preserves_publication(
     real_open_relative = open_relative
     private_fd: int | None = None
 
-    def capture_private_record(directory_ref: tuple[str, int | None], name: str, flags: int, mode: int) -> int:
+    def capture_private_record(
+        directory_ref: tuple[str, int | None], name: str, flags: int, mode: int, opened: list[int]
+    ) -> int:
         nonlocal private_fd
-        fd = real_open_relative(directory_ref, name, flags, mode)
+        fd = real_open_relative(directory_ref, name, flags, mode, opened)
         if flags & os.O_CREAT:  # pragma: no branch  # only the private creation is relevant to this fault
             private_fd = fd
         return fd

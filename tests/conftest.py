@@ -319,6 +319,12 @@ def inheriting_directory(tmp_path: Path) -> Path:  # pragma: win32 cover
     return directory
 
 
+def inherits_directory_acl(path: Path) -> bool:  # pragma: win32 cover
+    # icacls marks inherited entries with (I) in every display language.
+    icacls = Path(os.environ["SYSTEMROOT"], "System32", "icacls.exe")
+    return b"(I)" in subprocess.run([icacls, path], capture_output=True, check=True).stdout
+
+
 @pytest.fixture
 def hold_oplock() -> Iterator[OplockHolder]:  # pragma: win32 cover
     # The marker skips the run off Windows; this only narrows ctypes.WinDLL for ty.

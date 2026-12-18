@@ -5,7 +5,6 @@ import os
 import subprocess  # ruff:ignore[suspicious-subprocess-import]  # fixed-argument, no-shell audit child
 import sys
 import textwrap
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -15,9 +14,11 @@ from filelock._identity import process_start_token
 from tests.capability_marks import (
     NEEDS_SYMLINK,
 )
-from tests.conftest import held_after_reclaim
+from tests.conftest import held_after_reclaim, inherits_directory_acl
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from pytest_mock import MockerFixture
 
 from tests.soft.exclusive.recovery_helpers import HOST, WINDOWS_ONLY
@@ -133,15 +134,11 @@ def test_marker_cleanup_denied_closes_its_handles(lock_path: Path, mocker: Mocke
     [
         pytest.param(-1, True, id="unset"),
         pytest.param(0o644, True, id="others-read"),
+        pytest.param(0o622, False, id="others-write-only"),
         pytest.param(0o600, False, id="owner-only"),
     ],
 )
-def test_marker_takes_the_owner_only_acl_for_an_owner_only_mode(
-    inheriting_directory: Path, mode: int, *, inherits: bool
-) -> None:
+def test_windows_marker_permissions(inheriting_directory: Path, mode: int, *, inherits: bool) -> None:
     marker = inheriting_directory / "a"
-    with SoftFileLock(str(marker), mode=mode):
-        acl = subprocess.run(
-            [Path(os.environ["SYSTEMROOT"], "System32", "icacls.exe"), marker], capture_output=True, check=True
-        ).stdout
-    assert (b"(I)" in acl) is inherits  # icacls marks inherited entries with (I) in every display language
+    with SoftFileLock(marker, mode=mode):
+        assert inherits_directory_acl(marker) is inherits

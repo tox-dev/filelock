@@ -27,20 +27,19 @@ if sys.platform == "win32":  # pragma: win32 cover
         from collections.abc import Callable
         from contextlib import AbstractContextManager
 
-    def publish_deletable_claim(  # ruff:ignore[too-many-arguments]  # one claim's names, record, registry and mode
+    def publish_deletable_claim(
         private_name: Callable[[], str],
         public_path: str,
-        record: bytes,
+        record: tuple[bytes, int],
         descriptors: dict[str, int],
-        *,
-        mode: int,
         deadline: float | None = None,
     ) -> int:
+        contents, mode = record
         private_path = private_name()
         fd = create_deletable_fd(private_path, mode)
         try:
             descriptors[public_path] = fd
-            write_all(fd, record)
+            write_all(fd, contents)
             with cancelling_oplock_wait(deadline):
                 rename_open_file(fd, public_path)
         except BaseException as error:

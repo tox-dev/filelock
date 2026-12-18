@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import functools
 import os
-import subprocess  # ruff:ignore[suspicious-subprocess-import]  # fixed-argument, no-shell permission list reads
 import sys
 from errno import EACCES, EEXIST, EIO
 from pathlib import Path
@@ -11,6 +10,7 @@ from typing import TYPE_CHECKING, Final, NoReturn
 import pytest
 
 from filelock import StrictSoftFileLock, Timeout
+from tests.conftest import inherits_directory_acl
 
 if TYPE_CHECKING:
     import ctypes
@@ -93,7 +93,7 @@ def test_strict_soft_windows_failed_private_cleanup_reports_both_errors(tmp_path
     descriptors: dict[str, int] = {}
 
     with pytest.raises(ExceptionGroup, match="strict publication cleanup failed") as caught:
-        strict_windows.publish_deletable_claim(lambda: str(private), str(public), b"owner", descriptors, mode=0o666)
+        strict_windows.publish_deletable_claim(lambda: str(private), str(public), (b"owner", 0o666), descriptors)
 
     publication, cleanup = caught.value.exceptions
     assert isinstance(publication, FileExistsError)
@@ -122,7 +122,7 @@ def test_strict_soft_windows_legacy_private_cleanup_failure_reports_both_errors(
 
     with pytest.raises(ExceptionGroup, match="strict publication cleanup failed") as caught:
         strict_windows.publish_deletable_claim(
-            functools.partial(next, private_names), str(public), b"owner", descriptors, mode=0o666
+            functools.partial(next, private_names), str(public), (b"owner", 0o666), descriptors
         )
     os.close(descriptors.pop(str(public)))
 
@@ -226,13 +226,11 @@ def test_strict_soft_windows_interrupted_publication_removes_claim(
     def interrupt(
         private_path: Callable[[], str],
         public_path: str,
-        record: bytes,
+        record: tuple[bytes, int],
         descriptors: dict[str, int],
-        *,
-        mode: int,
         deadline: float | None,
     ) -> NoReturn:
-        publish(private_path, public_path, record, descriptors, mode=mode, deadline=deadline)
+        publish(private_path, public_path, record, descriptors, deadline)
         raise KeyboardInterrupt
 
     lock = StrictSoftFileLock(initialized_lock_path, timeout=0)
@@ -263,10 +261,10 @@ def test_strict_soft_windows_reclaimed_private_claim_closes_handle(tmp_path: Pat
         "filelock._soft._strict._windows.rename_open_file", side_effect=reclaim_then_fail, autospec=True
     )
     with pytest.raises(OSError, match="claim publication failed"):
-        strict_windows.publish_deletable_claim(lambda: str(private), str(public), b"first", {}, mode=0o666)
+        strict_windows.publish_deletable_claim(lambda: str(private), str(public), (b"first", 0o666), {})
     mocker.stop(rename)
 
-    os.close(strict_windows.publish_deletable_claim(lambda: str(private), str(public), b"second", {}, mode=0o666))
+    os.close(strict_windows.publish_deletable_claim(lambda: str(private), str(public), (b"second", 0o666), {}))
     assert public.read_bytes() == b"second"
 
 
@@ -281,7 +279,11 @@ def test_strict_soft_windows_collision_reports_pin_close_error(
         raise OSError(EIO, "pin close failed")
 
     def collide(
-        _private: Callable[[], str], _public: str, _record: bytes, _descriptors: dict[str, int], **_options: object
+        _private: Callable[[], str],
+        _public: str,
+        _record: tuple[bytes, int],
+        _descriptors: dict[str, int],
+        _deadline: float | None,
     ) -> NoReturn:
         protection = lock._context.claim_protection
         assert protection is not None
@@ -300,19 +302,14 @@ def test_strict_soft_windows_collision_reports_pin_close_error(
     [
         pytest.param(-1, True, id="unset"),
         pytest.param(0o644, True, id="others-read"),
+        pytest.param(0o622, False, id="others-write-only"),
         pytest.param(0o600, False, id="owner-only"),
     ],
 )
-def test_records_take_the_owner_only_acl_for_an_owner_only_mode(
-    inheriting_directory: Path, mode: int, *, inherits: bool
-) -> None:
+def test_windows_record_permissions(inheriting_directory: Path, mode: int, *, inherits: bool) -> None:
     lock_path = inheriting_directory / "resource.lock"
-    icacls = Path(os.environ["SYSTEMROOT"], "System32", "icacls.exe")
-    with StrictSoftFileLock(str(lock_path), mode=mode):
-        claims = sorted((inheriting_directory / f"{lock_path.name}.filelock" / "claims").iterdir())
-        inherited = {
-            record.name: b"(I)" in subprocess.run([icacls, record], capture_output=True, check=True).stdout
-            for record in (lock_path, *claims)
-        }
-    # icacls marks inherited entries with (I) in every display language.
-    assert (inherited, len(inherited)) == (dict.fromkeys(inherited, inherits), 3)
+    claims = inheriting_directory / "resource.lock.filelock" / "claims"
+    claims.mkdir(parents=True)
+    with StrictSoftFileLock(lock_path, mode=mode):
+        records = [lock_path, *sorted(claims.glob("*.claim"))]
+        assert [inherits_directory_acl(record) for record in records] == [inherits] * 3

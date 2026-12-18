@@ -284,10 +284,9 @@ class StrictSoftFileLock(TimedReleaseLock):
         publish_deletable_claim(
             lambda: str(claim_directory / private_record_name(name)),
             path,
-            claim_record(token),
+            (claim_record(token), self._open_mode() & ~(stat.S_IWGRP | stat.S_IWOTH)),
             descriptors,
-            mode=self._open_mode() & ~(stat.S_IWGRP | stat.S_IWOTH),
-            deadline=self._context.claim_deadline,
+            self._context.claim_deadline,
         )
 
     def _unlink_owner_claims(
