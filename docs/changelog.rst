@@ -6,6 +6,33 @@
 
 .. towncrier release notes start
 
+.. _release-4-6-2:
+
+********************
+ 4.6.2 (2026-12-18)
+********************
+
+.. _release-4-6-2-fixed:
+
+Fixed
+=====
+
+- Keep the file descriptor from an expired soft lock takeover within fork protection and reuse it for the acquired lock
+  (:pr:`1222`) by :user:`arod19` and :user:`gaborbernat`.
+- Reset inherited locks and clear the singleton cache when filelock detects a changed process ID after a native
+  ``fork()`` bypasses Python's fork hooks (:pr:`1220`) by :user:`arod19`, gemini\-4\-neon and :user:`gaborbernat`.
+- When :class:`~filelock.StrictSoftFileLock` cannot parse a lock file, it now restarts its two-second wait if the file's
+  change time advances, even if the writer preserves its size and modification time (:pr:`1216`) by
+  :user:`mrdevel2002-ui` and :user:`gaborbernat`.
+
+.. _release-4-6-2-performance:
+
+Performance
+===========
+
+- Avoid filtering and copying lock options when the constructor accepts every supplied option (:pr:`1223`) by
+  :user:`Chorispora`.
+
 .. _release-4-6-1:
 
 ********************
