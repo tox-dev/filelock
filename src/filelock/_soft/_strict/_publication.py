@@ -134,13 +134,20 @@ def _publish_record_in_directory(
     flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | O_BINARY
     if (o_nofollow := getattr(os, "O_NOFOLLOW", None)) is not None:  # pragma: needs o-nofollow
         flags |= o_nofollow
-    private_fd = open_relative(directory_ref, names[0], flags, mode & ~(stat.S_IWGRP | stat.S_IWOTH))
+    opened: list[int] = []
+    private_fd: int | None = None
     private_identity: tuple[int, int] | None = None
     try:
+        private_fd = open_relative(directory_ref, names[0], flags, mode & ~(stat.S_IWGRP | stat.S_IWOTH), opened)
         private_identity = file_identity(os.fstat(private_fd))
         write_all(private_fd, record)
         _link_private_record(directory_ref, names, private_identity)
     except BaseException as publication_error:  # preserve publication and cleanup errors
+        if private_fd is None:
+            if not opened:
+                raise
+            # Windows records the descriptor before an interrupt can reach the caller.
+            private_fd = opened[0]  # pragma: win32 cover
         close_error, unlink_error = _close_and_unlink_private_record(
             directory_ref,
             names[0],

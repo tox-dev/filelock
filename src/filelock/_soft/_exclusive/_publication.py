@@ -134,10 +134,11 @@ class MarkerPublication(BaseFileLock):
         return tuple(dict.fromkeys((self._lock_path, self.lock_file)))
 
     def _create_marker(self, path: str, flags: int, opened: list[int]) -> int:
+        mode = self._open_mode() & ~_OTHERS_WRITE
         if sys.platform == "win32":  # pragma: win32 cover
-            fd = create_exclusive_non_reparse_fd(path, opened)
+            fd = create_exclusive_non_reparse_fd(path, flags, mode, opened)
         else:  # pragma: win32 no cover
-            fd = open_into(opened, path, flags, self._open_mode() & ~_OTHERS_WRITE)
+            fd = open_into(opened, path, flags, mode)
         self._mark_descriptor_pending(fd)
         return fd
 

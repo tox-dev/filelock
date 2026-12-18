@@ -48,7 +48,12 @@ from ._claims import (
 )
 
 if sys.platform == "win32":  # pragma: win32 cover
-    from filelock._filesystem import DirectoryPinBlockedError, pin_directory, unpin_directory
+    from filelock._filesystem import (
+        DirectoryPinBlockedError,
+        create_exclusive_non_reparse_fd,
+        pin_directory,
+        unpin_directory,
+    )
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -276,9 +281,13 @@ def filesystem_now(directory_ref: tuple[str, int | None], public_name: str) -> f
             unlink_private_record_once(directory_ref, probe)
 
 
-def open_relative(directory_ref: tuple[str, int | None], name: str, flags: int, mode: int) -> int:
+def open_relative(
+    directory_ref: tuple[str, int | None], name: str, flags: int, mode: int, opened: list[int] | None = None
+) -> int:
     directory, directory_fd = directory_ref
-    return (
+    if sys.platform == "win32" and opened is not None:  # pragma: win32 cover
+        return create_exclusive_non_reparse_fd(str(Path(directory, name)), flags, mode, opened)
+    return (  # pragma: win32 no cover
         os.open(name, flags, mode, dir_fd=directory_fd)
         if directory_fd is not None
         else os.open(Path(directory, name), flags, mode)

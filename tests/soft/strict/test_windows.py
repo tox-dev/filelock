@@ -162,7 +162,7 @@ def test_strict_soft_windows_claim_collision_keeps_peer(
     def collide(
         private_path: Callable[[], str],
         public_path: str,
-        record: bytes,
+        record: tuple[bytes, int],
         descriptors: dict[str, int],
         deadline: float | None,
     ) -> int:
@@ -198,7 +198,7 @@ def test_strict_soft_windows_failed_claim_publication_removes_private(tmp_path: 
     public.write_bytes(b"peer")
 
     with pytest.raises(FileExistsError):
-        publish_deletable_claim(lambda: str(private), str(public), b"owner", {})
+        publish_deletable_claim(lambda: str(private), str(public), (b"owner", 0o666), {})
 
     assert (private.exists(), public.read_bytes()) == (False, b"peer")
 
@@ -212,7 +212,7 @@ def test_strict_soft_windows_private_name_collision_preserves_peer(tmp_path: Pat
     private.write_bytes(b"peer")
 
     with pytest.raises(FileExistsError):
-        publish_deletable_claim(lambda: str(private), str(tmp_path / "public.claim"), b"owner", {})
+        publish_deletable_claim(lambda: str(private), str(tmp_path / "public.claim"), (b"owner", 0o666), {})
 
     assert private.read_bytes() == b"peer"
 

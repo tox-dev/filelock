@@ -384,9 +384,11 @@ def test_strict_soft_publication_and_close_failures_preserve_both_errors(tmp_pat
     real_open_relative = open_relative
     private_fd: int | None = None
 
-    def capture_private_record(directory_ref: tuple[str, int | None], name: str, flags: int, mode: int) -> int:
+    def capture_private_record(
+        directory_ref: tuple[str, int | None], name: str, flags: int, mode: int, opened: list[int]
+    ) -> int:
         nonlocal private_fd
-        private_fd = real_open_relative(directory_ref, name, flags, mode)
+        private_fd = real_open_relative(directory_ref, name, flags, mode, opened)
         return private_fd
 
     # Another thread can close an unrelated descriptor first.

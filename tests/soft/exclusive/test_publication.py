@@ -14,7 +14,7 @@ from filelock._identity import process_start_token
 from tests.capability_marks import (
     NEEDS_SYMLINK,
 )
-from tests.conftest import held_after_reclaim
+from tests.conftest import held_after_reclaim, inherits_directory_acl
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -126,3 +126,19 @@ def test_marker_cleanup_denied_closes_its_handles(lock_path: Path, mocker: Mocke
     mocker.stop(conversion)
     with held_after_reclaim(SoftFileLock(lock_path)) as recovered:
         assert recovered.is_locked
+
+
+@WINDOWS_ONLY  # pragma: win32 cover
+@pytest.mark.parametrize(
+    ("mode", "inherits"),
+    [
+        pytest.param(-1, True, id="unset"),
+        pytest.param(0o644, True, id="others-read"),
+        pytest.param(0o622, False, id="others-write-only"),
+        pytest.param(0o600, False, id="owner-only"),
+    ],
+)
+def test_windows_marker_permissions(inheriting_directory: Path, mode: int, *, inherits: bool) -> None:
+    marker = inheriting_directory / "a"
+    with SoftFileLock(marker, mode=mode):
+        assert inherits_directory_acl(marker) is inherits

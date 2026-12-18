@@ -94,7 +94,7 @@ def _patch_claim_publication(
         def publish(
             private_path: Callable[[], str],
             public_path: str,
-            record: bytes,
+            record: tuple[bytes, int],
             descriptors: dict[str, int],
             deadline: float | None,
         ) -> int:

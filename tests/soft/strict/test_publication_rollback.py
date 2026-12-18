@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 import time
 from errno import EACCES, EIO, ENOENT
 from pathlib import Path
@@ -15,6 +16,7 @@ from filelock._soft._strict._publication import open_relative
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from types import BuiltinFunctionType, FrameType
 
     from pytest_mock import MockerFixture
 from .capability_marks import CLAIM_LINK_ONLY, NEEDS_DIR_FD, NEEDS_LINK_DIR_FD, WINDOWS_ONLY
@@ -101,9 +103,11 @@ def test_strict_soft_private_inspection_failure_unlinks_vanished_record(
     real_open_relative = open_relative
     private_fd: int | None = None
 
-    def capture_private_record(directory_ref: tuple[str, int | None], name: str, flags: int, mode: int) -> int:
+    def capture_private_record(
+        directory_ref: tuple[str, int | None], name: str, flags: int, mode: int, opened: list[int]
+    ) -> int:
         nonlocal private_fd
-        fd = real_open_relative(directory_ref, name, flags, mode)
+        fd = real_open_relative(directory_ref, name, flags, mode, opened)
         if flags & os.O_CREAT:  # pragma: no branch  # only the private creation is relevant to this fault
             private_fd = fd
         return fd
@@ -144,8 +148,10 @@ def test_strict_soft_private_record_reclaimed_after_close_is_tolerated(
     private_records: dict[int, Path] = {}
     reclaimed = 0
 
-    def capture_private_record(directory_ref: tuple[str, int | None], name: str, flags: int, mode: int) -> int:
-        fd = real_open_relative(directory_ref, name, flags, mode)
+    def capture_private_record(
+        directory_ref: tuple[str, int | None], name: str, flags: int, mode: int, opened: list[int]
+    ) -> int:
+        fd = real_open_relative(directory_ref, name, flags, mode, opened)
         if flags & os.O_CREAT:  # pragma: no branch  # only private records should be reclaimed
             private_records[fd] = Path(directory_ref[0], name)
         return fd
@@ -184,9 +190,11 @@ def test_strict_soft_record_finalization_close_and_unlink_failures_group(
     real_open_relative = open_relative
     private_fd: int | None = None
 
-    def capture_private_record(directory_ref: tuple[str, int | None], name: str, flags: int, mode: int) -> int:
+    def capture_private_record(
+        directory_ref: tuple[str, int | None], name: str, flags: int, mode: int, opened: list[int]
+    ) -> int:
         nonlocal private_fd
-        fd = real_open_relative(directory_ref, name, flags, mode)
+        fd = real_open_relative(directory_ref, name, flags, mode, opened)
         if flags & os.O_CREAT:  # pragma: no branch  # only the private creation is relevant to this fault
             private_fd = fd
         return fd
@@ -314,3 +322,35 @@ def test_strict_soft_force_break_retries_a_transient_unlink_denial(
     lock.release()
 
     assert (len(denied), sleep.call_args_list, lock.claims) == (1, [mocker.call(0.001)], ())
+
+
+@WINDOWS_ONLY  # pragma: win32 cover
+def test_interrupted_sentinel_create_removes_private_record(tmp_path: Path) -> None:
+    lock = StrictSoftFileLock(tmp_path / "resource.lock", blocking=False)
+
+    def interrupt(
+        _frame: FrameType, event: str, operation: BuiltinFunctionType | None
+    ) -> None:  # pragma: no cover  # profile hooks run with tracing disabled
+        if event == "c_return" and getattr(operation, "__name__", None) == "extend" and any(tmp_path.glob("*.tmp")):
+            raise KeyboardInterrupt
+
+    previous = sys.getprofile()
+    sys.setprofile(interrupt)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            lock.acquire()
+    finally:
+        sys.setprofile(previous)
+    assert (lock.is_locked, list(tmp_path.glob("*.tmp"))) == (False, [])
+    with lock:
+        assert lock.is_locked
+
+
+def test_sentinel_private_name_collision_preserves_peer(tmp_path: Path, mocker: MockerFixture) -> None:
+    token = "a" * 32
+    private = tmp_path / f".resource.lock.private-v1-{token}.tmp"
+    private.write_bytes(b"peer")
+    mocker.patch("secrets.token_hex", return_value=token, autospec=True)
+    with pytest.raises(Timeout):
+        StrictSoftFileLock(tmp_path / "resource.lock", blocking=False).acquire()
+    assert private.read_bytes() == b"peer"

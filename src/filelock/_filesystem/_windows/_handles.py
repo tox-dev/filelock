@@ -177,14 +177,12 @@ if sys.platform == "win32":  # pragma: win32 cover
         # Checking the open handle avoids racing a reparse-point replacement. NtCreateFile also distinguishes
         # a name pending deletion from a permanent access denial.
         sys.audit("open", path, None, os.O_RDWR | os.O_CREAT)
-        read_only = not mode & OWNER_WRITE
-        owner_only = not mode & 0o077
-        handle, status = _nt_open(path, read_only=read_only, owner_only=owner_only)
+        handle, status = _nt_open(path, mode)
         for _ in range(_ACCESS_DENIED_PROBES):
             if status != STATUS_ACCESS_DENIED:
                 break
             time.sleep(_ACCESS_DENIED_RETRY)
-            handle, status = _nt_open(path, read_only=read_only, owner_only=owner_only)
+            handle, status = _nt_open(path, mode)
         if status == STATUS_OPLOCK_BREAK_IN_PROGRESS:
             msg = "oplock break in progress"
             raise BlockingIOError(EWOULDBLOCK, msg, path)
@@ -195,11 +193,14 @@ if sys.platform == "win32":  # pragma: win32 cover
 
         return descriptor_for_non_reparse(handle, path, os.O_RDWR)
 
-    def _nt_open(path: str, *, read_only: bool, owner_only: bool) -> tuple[int, int]:
-        # Only newly created owner-only files need a private DACL.
-        attributes = FILE_ATTRIBUTE_READONLY if read_only else FILE_ATTRIBUTE_NORMAL
-        descriptor = owner_only_descriptor() if owner_only else None
-        return nt_create(path, DESIRED_ACCESS, attributes, FILE_SHARE_READ_WRITE, FILE_OPEN_IF, descriptor=descriptor)
+    def _nt_open(path: str, mode: int) -> tuple[int, int]:
+        attributes = FILE_ATTRIBUTE_NORMAL if mode & OWNER_WRITE else FILE_ATTRIBUTE_READONLY
+        return nt_create(
+            path, DESIRED_ACCESS, attributes, FILE_SHARE_READ_WRITE, FILE_OPEN_IF, descriptor=mode_descriptor(mode)
+        )
+
+    def mode_descriptor(mode: int) -> ctypes.c_void_p | None:
+        return owner_only_descriptor() if not mode & 0o077 else None
 
     @cache
     def owner_only_descriptor() -> ctypes.c_void_p:
@@ -406,14 +407,22 @@ if sys.platform == "win32":  # pragma: win32 cover
         if not KERNEL32.SetFileInformationByHandle(msvcrt.get_osfhandle(fd), 3, buffer, len(buffer)):
             raise ctypes.WinError(ctypes.get_last_error())
 
-    def create_deletable_fd(path: str) -> int:
+    def create_deletable_fd(path: str, mode: int) -> int:
         """
         Create a file with delete access for publication and cleanup.
 
         :param path: private claim name
+        :param mode: requested creation permissions
         :returns: read/write descriptor
         """
-        handle, status = nt_create(path, DESIRED_ACCESS | DELETE, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_ALL, FILE_CREATE)
+        handle, status = nt_create(
+            path,
+            DESIRED_ACCESS | DELETE,
+            FILE_ATTRIBUTE_NORMAL,
+            FILE_SHARE_ALL,
+            FILE_CREATE,
+            descriptor=mode_descriptor(mode),
+        )
         if status != STATUS_SUCCESS:
             raise status_error(status, path)
         return descriptor_for_non_reparse(handle, path, os.O_RDWR | os.O_BINARY)
@@ -449,6 +458,7 @@ if sys.platform == "win32":  # pragma: win32 cover
         "identity_of_handle",
         "is_unlinked",
         "mark_delete_disposition",
+        "mode_descriptor",
         "nt_create",
         "open_deletable_for_reading",
         "open_non_reparse_fd",

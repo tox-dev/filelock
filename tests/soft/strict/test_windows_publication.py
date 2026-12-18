@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Final, NoReturn
 import pytest
 
 from filelock import StrictSoftFileLock, Timeout
+from tests.conftest import inherits_directory_acl
 
 if TYPE_CHECKING:
     import ctypes
@@ -92,7 +93,7 @@ def test_strict_soft_windows_failed_private_cleanup_reports_both_errors(tmp_path
     descriptors: dict[str, int] = {}
 
     with pytest.raises(ExceptionGroup, match="strict publication cleanup failed") as caught:
-        strict_windows.publish_deletable_claim(lambda: str(private), str(public), b"owner", descriptors)
+        strict_windows.publish_deletable_claim(lambda: str(private), str(public), (b"owner", 0o666), descriptors)
 
     publication, cleanup = caught.value.exceptions
     assert isinstance(publication, FileExistsError)
@@ -121,7 +122,7 @@ def test_strict_soft_windows_legacy_private_cleanup_failure_reports_both_errors(
 
     with pytest.raises(ExceptionGroup, match="strict publication cleanup failed") as caught:
         strict_windows.publish_deletable_claim(
-            functools.partial(next, private_names), str(public), b"owner", descriptors
+            functools.partial(next, private_names), str(public), (b"owner", 0o666), descriptors
         )
     os.close(descriptors.pop(str(public)))
 
@@ -225,7 +226,7 @@ def test_strict_soft_windows_interrupted_publication_removes_claim(
     def interrupt(
         private_path: Callable[[], str],
         public_path: str,
-        record: bytes,
+        record: tuple[bytes, int],
         descriptors: dict[str, int],
         deadline: float | None,
     ) -> NoReturn:
@@ -260,10 +261,10 @@ def test_strict_soft_windows_reclaimed_private_claim_closes_handle(tmp_path: Pat
         "filelock._soft._strict._windows.rename_open_file", side_effect=reclaim_then_fail, autospec=True
     )
     with pytest.raises(OSError, match="claim publication failed"):
-        strict_windows.publish_deletable_claim(lambda: str(private), str(public), b"first", {})
+        strict_windows.publish_deletable_claim(lambda: str(private), str(public), (b"first", 0o666), {})
     mocker.stop(rename)
 
-    os.close(strict_windows.publish_deletable_claim(lambda: str(private), str(public), b"second", {}))
+    os.close(strict_windows.publish_deletable_claim(lambda: str(private), str(public), (b"second", 0o666), {}))
     assert public.read_bytes() == b"second"
 
 
@@ -278,7 +279,11 @@ def test_strict_soft_windows_collision_reports_pin_close_error(
         raise OSError(EIO, "pin close failed")
 
     def collide(
-        _private: Callable[[], str], _public: str, _record: bytes, _descriptors: dict[str, int], _deadline: float | None
+        _private: Callable[[], str],
+        _public: str,
+        _record: tuple[bytes, int],
+        _descriptors: dict[str, int],
+        _deadline: float | None,
     ) -> NoReturn:
         protection = lock._context.claim_protection
         assert protection is not None
@@ -289,3 +294,22 @@ def test_strict_soft_windows_collision_reports_pin_close_error(
     with pytest.raises(OSError, match="pin close failed"):
         lock.acquire()
     assert lock.is_locked is False
+
+
+@WINDOWS_ONLY  # pragma: win32 cover
+@pytest.mark.parametrize(
+    ("mode", "inherits"),
+    [
+        pytest.param(-1, True, id="unset"),
+        pytest.param(0o644, True, id="others-read"),
+        pytest.param(0o622, False, id="others-write-only"),
+        pytest.param(0o600, False, id="owner-only"),
+    ],
+)
+def test_windows_record_permissions(inheriting_directory: Path, mode: int, *, inherits: bool) -> None:
+    lock_path = inheriting_directory / "resource.lock"
+    claims = inheriting_directory / "resource.lock.filelock" / "claims"
+    claims.mkdir(parents=True)
+    with StrictSoftFileLock(lock_path, mode=mode):
+        records = [lock_path, *sorted(claims.glob("*.claim"))]
+        assert [inherits_directory_acl(record) for record in records] == [inherits] * 3

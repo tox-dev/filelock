@@ -26,6 +26,7 @@ __lazy_modules__ = [
 import contextlib
 import os
 import secrets
+import stat
 import sys
 import time
 from concurrent.futures import Future
@@ -283,7 +284,7 @@ class StrictSoftFileLock(TimedReleaseLock):
         publish_deletable_claim(
             lambda: str(claim_directory / private_record_name(name)),
             path,
-            claim_record(token),
+            (claim_record(token), self._open_mode() & ~(stat.S_IWGRP | stat.S_IWOTH)),
             descriptors,
             self._context.claim_deadline,
         )

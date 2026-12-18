@@ -20,6 +20,7 @@ if sys.platform == "win32":  # pragma: win32 cover
     from ._handles import (
         CREATE_OPTIONS,
         DELETE,
+        DESIRED_ACCESS,
         FILE_ATTRIBUTE_NORMAL,
         FILE_CREATE,
         FILE_OPEN,
@@ -34,6 +35,7 @@ if sys.platform == "win32":  # pragma: win32 cover
         STATUS_SUCCESS,
         SYNCHRONIZE,
         descriptor_for_non_reparse,
+        mode_descriptor,
         nt_create,
         status_error,
         try_set_delete_disposition,
@@ -152,25 +154,28 @@ if sys.platform == "win32":  # pragma: win32 cover
         # A read-handle oplock survives this open, so the caller still bounds the rename.
         return _open_existing_without_oplock_wait(path, DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE, os.O_RDONLY)
 
-    def create_exclusive_non_reparse_fd(path: str, opened: list[int]) -> int:
+    def create_exclusive_non_reparse_fd(path: str, flags: int, mode: int, opened: list[int]) -> int:
         """
-        Create a marker without replacing an existing name.
+        Create a soft lock record without replacing an existing name.
 
-        :param path: marker file name
+        :param path: record file name
+        :param flags: exclusive creation flags for a marker or sentinel
+        :param mode: requested creation permissions
         :param opened: empty list that receives the descriptor before an interrupt can strand it
-        :returns: descriptor for the new marker
+        :returns: descriptor for the new record
         :raises FileExistsError: the name is already occupied
         """
         # FILE_CREATE checks the final name, including a dangling symlink.
-        sys.audit("open", path, None, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_TRUNC)
+        sys.audit("open", path, None, flags)
         raw = wintypes.HANDLE()
         try:
             handle, status = nt_create(
                 path,
-                GENERIC_WRITE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                DESIRED_ACCESS if flags & os.O_RDWR else GENERIC_WRITE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
                 FILE_ATTRIBUTE_NORMAL,
                 FILE_SHARE_READ_WRITE,
                 FILE_CREATE,
+                descriptor=mode_descriptor(mode),
                 raw=raw,
             )
             if status == STATUS_OBJECT_NAME_COLLISION:
@@ -178,7 +183,8 @@ if sys.platform == "win32":  # pragma: win32 cover
             if status != STATUS_SUCCESS:
                 raise status_error(status, path)
             # Record ownership before a pending signal can interrupt descriptor conversion.
-            opened.extend(map(msvcrt.open_osfhandle, (handle,), (os.O_WRONLY | os.O_NOINHERIT,)))
+            fd_flags = flags & (os.O_WRONLY | os.O_RDWR | os.O_BINARY) | os.O_NOINHERIT
+            opened.extend(map(msvcrt.open_osfhandle, (handle,), (fd_flags,)))
         finally:
             if raw.value and not opened:
                 _discard_created_marker(raw.value, path)

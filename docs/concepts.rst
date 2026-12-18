@@ -1273,13 +1273,14 @@ already exists keeps the mode it has. A soft lock's marker never gets the group 
 claims of a :class:`StrictSoftFileLock <filelock.StrictSoftFileLock>` have the same write-bit restriction because their
 records also guide contenders.
 
-Windows has no mode bits. A new file inherits the ACL (access control list, the Windows permission list) of its
-directory. :class:`WindowsFileLock <filelock.WindowsFileLock>` honors the one ``mode`` that has a Windows counterpart: a
-``mode`` without group and other bits, such as ``0o600``, creates the lock file with an ACL that grants access to its
-owner, ``SYSTEM`` and ``Administrators`` only, the ACL ``os.mkdir(mode=0o700)`` applies. The
-:class:`~filelock.ReadWriteLock` database, always ``0o600``, gets the same ACL. A file that already exists keeps its own
-ACL. Every other ``mode`` inherits the directory's ACL, as do the files of the soft locks, which ``os.open`` creates;
-restrict the directory's ACL to keep other accounts out.
+On Windows, new lock files inherit their directory's access control list (ACL) by default. With a ``mode`` that
+grants no group or other access, such as ``0o600``, :class:`~filelock.WindowsFileLock` grants access only to the owner,
+``SYSTEM`` and ``Administrators``. The :class:`~filelock.ReadWriteLock` database always gets this ACL.
+
+:class:`~filelock.SoftFileLock` markers and :class:`~filelock.StrictSoftFileLock` sentinels and claims follow the same
+rule after dropping the group and other write bits. For example, ``0o622`` becomes ``0o600``, while ``0o644`` still
+inherits the directory's ACL, including any write access it grants. Restrict the directory's ACL when other accounts
+must not change those files. Existing files keep their ACLs.
 
 An explicit ``mode`` must be an :class:`int` within ``0o000``-``0o777`` that grants the owner read and write;
 construction raises :class:`TypeError` for another type and :class:`ValueError` otherwise. A lock reopens, reads, and

@@ -284,7 +284,7 @@ def _fail_the_doorway(mocker: MockerFixture) -> None:
         def fail_held_publish(
             private_path: Callable[[], str],
             public_path: str,
-            record: bytes,
+            record: tuple[bytes, int],
             descriptors: dict[str, int],
             deadline: float | None,
         ) -> int:
