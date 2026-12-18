@@ -19,7 +19,8 @@ import tempfile
 import time
 import weakref
 from asyncio import CancelledError
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import asynccontextmanager, chdir, contextmanager, suppress
+from errno import EACCES, EBUSY, EINVAL
 from importlib import import_module
 from importlib.util import find_spec
 from itertools import count
@@ -55,6 +56,17 @@ def _supports_unlinking_an_open_file() -> bool:
                 victim.unlink()
             except OSError:
                 return False
+        return True
+
+
+def _supports_removing_the_working_directory() -> bool:
+    with tempfile.TemporaryDirectory() as directory, chdir(directory):
+        try:
+            Path(directory).rmdir()
+        except OSError as error:
+            if error.errno not in {EACCES, EBUSY, EINVAL}:
+                raise
+            return False
         return True
 
 
@@ -371,6 +383,7 @@ CAPABILITIES: Final[dict[str, bool]] = {
     "symlink": _supports_symlink(),
     "fcntl": find_spec("fcntl") is not None,
     "unlink-open-file": _supports_unlinking_an_open_file(),
+    "remove-working-directory": _supports_removing_the_working_directory(),
     "posix-signals": hasattr(signal, "SIGKILL"),
     "prompt-signal-delivery": _runs_a_raised_signal_handler_at_once(),
     "file-mode": _supports_file_mode(),

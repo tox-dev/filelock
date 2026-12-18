@@ -101,8 +101,8 @@ def test_lock_file_unlinked_under_a_denied_open_is_retried(tmp_path: Path) -> No
 
 @NEEDS_FCNTL  # pragma: needs fcntl
 def test_trailing_slash_path_raises_instead_of_retrying(tmp_path: Path) -> None:
-    # macOS reports ENOENT for a trailing slash and Linux reports EISDIR. Both mean the path is invalid.
-    with pytest.raises((FileNotFoundError, IsADirectoryError)):
+    # A trailing slash gives ENOENT on macOS, EISDIR on Linux and ENOTDIR on Solaris and illumos.
+    with pytest.raises((FileNotFoundError, IsADirectoryError, NotADirectoryError)):
         UnixFileLock(f"{tmp_path / 'missing'}{os.sep}").acquire(timeout=0)
 
 

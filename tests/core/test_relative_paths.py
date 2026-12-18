@@ -33,6 +33,10 @@ _NEEDS_O_NOFOLLOW: Final[pytest.MarkDecorator] = pytest.mark.skipif(
     not CAPABILITIES["o-nofollow"], reason="refusing to open through a final symlink needs a honored O_NOFOLLOW"
 )
 
+_NEEDS_REMOVABLE_WORKING_DIRECTORY: Final[pytest.MarkDecorator] = pytest.mark.skipif(
+    not CAPABILITIES["remove-working-directory"], reason="a working directory in use cannot be removed"
+)
+
 _RELATIVE_LOCK_TYPES: Final[list[type[BaseFileLock]]] = [FileLock, SoftFileLock, MarkerSoftFileLock, SoftFileLease]
 
 
@@ -167,9 +171,7 @@ def test_each_acquisition_resolves_the_working_directory(
         assert (lock.lock_file, (second / "resource.lock").exists()) == ("resource.lock", True)
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="a working directory in use cannot be removed"
-)  # pragma: win32 no cover
+@_NEEDS_REMOVABLE_WORKING_DIRECTORY  # pragma: needs remove-working-directory
 @pytest.mark.parametrize("lock_type", _RELATIVE_LOCK_TYPES)
 def test_acquire_without_working_directory_leaves_no_hold(
     lock_type: type[BaseFileLock], working_directories: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
@@ -187,9 +189,7 @@ def test_acquire_without_working_directory_leaves_no_hold(
     assert (lock.lock_counter, lock.is_locked) == (0, False)
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="a working directory in use cannot be removed"
-)  # pragma: win32 no cover
+@_NEEDS_REMOVABLE_WORKING_DIRECTORY  # pragma: needs remove-working-directory
 @pytest.mark.parametrize("lock_type", _RELATIVE_LOCK_TYPES)
 def test_nested_acquire_without_working_directory_preserves_hold(
     lock_type: type[BaseFileLock], working_directories: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch

@@ -68,7 +68,7 @@ def test_lock_descriptor_nonblocking_contention(tmp_path: Path) -> None:
 def test_lock_descriptor_invalid_fd_raises(tmp_path: Path) -> None:
     fd = os.open(str(tmp_path / "a"), os.O_RDWR | os.O_CREAT)
     os.close(fd)
-    with pytest.raises(OSError, match=r"Bad file descriptor|not open|invalid"):
+    with pytest.raises(OSError, check=lambda error: error.errno == EBADF):
         lock_descriptor(fd, blocking=False)
 
 
