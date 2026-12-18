@@ -749,10 +749,9 @@ generation 1. A waiter may enter at a later generation. Reset the high-water mar
 .. warning::
 
    ``SoftReadWriteLock`` and ``ReadWriteLock`` are singletons by default. A second construction for the same path
-   raises ``ValueError`` if ``timeout`` or ``blocking`` differ, and ``SoftReadWriteLock`` also raises when it passes a
-   different ``on_compromise``. ``heartbeat_interval``, ``stale_threshold``, and ``poll_interval`` keep the first call's
-   tuning on a cache hit. ``SoftReadWriteLock`` still validates these intervals before returning the cached instance.
-   Configure a path in one place.
+   raises ``ValueError`` if ``timeout`` or ``blocking`` differ. For ``SoftReadWriteLock`` and its async wrapper, any
+   ``on_compromise``, ``heartbeat_interval``, ``stale_threshold`` or ``poll_interval`` you supply must also match.
+   Omit these options to reuse the first call's settings, even when they differ from the defaults.
 
 :meth:`get_lock() <filelock.SoftReadWriteLock.get_lock>` is sugar for the same singleton lookup, spelling the intent
 out at the call site. ``ReadWriteLock`` has the same classmethod. It offers nothing the constructor does not:

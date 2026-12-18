@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import pytest
 
-from filelock import LeaseCompromise, SoftReadWriteLock, Timeout
+from filelock import AsyncSoftReadWriteLock, LeaseCompromise, SoftReadWriteLock, Timeout
 from tests.capability_marks import (
     NEEDS_SYMLINK,
 )
@@ -16,6 +16,7 @@ from tests.capability_marks import (
 from .lock_helpers import make_lock, read_state
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from pathlib import Path
 
 pytestmark: Final[list[pytest.MarkDecorator]] = [
@@ -178,40 +179,52 @@ def test_singleton_mismatch_raises(lock_file: str) -> None:
         first.close()
 
 
+@pytest.fixture
+def singleton(lock_file: str) -> Generator[SoftReadWriteLock]:
+    with closing(SoftReadWriteLock(lock_file, heartbeat_interval=5, stale_threshold=20, poll_interval=0.1)) as instance:
+        yield instance
+
+
 @pytest.mark.parametrize(
     ("heartbeat_interval", "stale_threshold", "poll_interval", "reported"),
     [
-        pytest.param(10.0, 20.0, 0.1, "heartbeat_interval=5.0", id="heartbeat_interval"),
-        pytest.param(5.0, 40.0, 0.1, "stale_threshold=20.0", id="stale_threshold"),
-        pytest.param(5.0, 20.0, 0.2, "poll_interval=0.1", id="poll_interval"),
+        pytest.param(10, 20, 0.1, "heartbeat_interval=5.0", id="heartbeat"),
+        pytest.param(5, 40, 0.1, "stale_threshold=20.0", id="stale"),
+        pytest.param(5, 20, 0.25, "poll_interval=0.1", id="default-poll"),
+        pytest.param(30, 90, 0.25, "heartbeat_interval=5.0, stale_threshold=20.0, poll_interval=0.1", id="all"),
     ],
 )
 def test_singleton_rejects_different_intervals(
-    lock_file: str, heartbeat_interval: float, stale_threshold: float, poll_interval: float, reported: str
+    singleton: SoftReadWriteLock, heartbeat_interval: float, stale_threshold: float, poll_interval: float, reported: str
 ) -> None:
-    first = SoftReadWriteLock(lock_file, heartbeat_interval=5.0, stale_threshold=20.0, poll_interval=0.1)
-    try:
-        assert SoftReadWriteLock(lock_file, heartbeat_interval=5.0, stale_threshold=20.0, poll_interval=0.1) is first
-        with pytest.raises(ValueError, match=f"created with {reported}, cannot be changed"):
-            SoftReadWriteLock(
-                lock_file,
-                heartbeat_interval=heartbeat_interval,
-                stale_threshold=stale_threshold,
-                poll_interval=poll_interval,
-            )
-        assert (first.heartbeat_interval, first.stale_threshold, first.poll_interval) == (5.0, 20.0, 0.1)
-    finally:
-        first.close()
+    with pytest.raises(ValueError, match=f"created with {reported}, cannot be changed"):
+        SoftReadWriteLock(
+            singleton.lock_file,
+            heartbeat_interval=heartbeat_interval,
+            stale_threshold=stale_threshold,
+            poll_interval=poll_interval,
+        )
+    assert (singleton.heartbeat_interval, singleton.stale_threshold, singleton.poll_interval) == (5, 20, 0.1)
 
 
-def test_singleton_keeps_intervals_the_caller_does_not_name(lock_file: str) -> None:
-    first = SoftReadWriteLock(lock_file, heartbeat_interval=5.0, stale_threshold=20.0, poll_interval=0.1)
-    try:
-        assert SoftReadWriteLock(lock_file) is first
-        assert SoftReadWriteLock.get_lock(lock_file) is first
-        assert (first.heartbeat_interval, first.stale_threshold, first.poll_interval) == (5.0, 20.0, 0.1)
-    finally:
-        first.close()
+def test_singleton_reuses_matching_or_omitted_intervals(singleton: SoftReadWriteLock) -> None:
+    path = singleton.lock_file
+    assert SoftReadWriteLock(path, heartbeat_interval=5, stale_threshold=20, poll_interval=0.1) is singleton
+    assert SoftReadWriteLock(path, stale_threshold=20) is singleton
+    assert SoftReadWriteLock(path) is singleton
+    assert SoftReadWriteLock.get_lock(path) is singleton
+    assert (singleton.heartbeat_interval, singleton.stale_threshold, singleton.poll_interval) == (5, 20, 0.1)
+
+
+@pytest.mark.asyncio
+async def test_async_wrapper_reuses_singleton_intervals(singleton: SoftReadWriteLock) -> None:
+    wrapper = AsyncSoftReadWriteLock(singleton.lock_file)
+    async with wrapper.write_lock(timeout=2):
+        assert singleton.generation is not None
+        assert wrapper.generation == singleton.generation
+        with pytest.raises(ValueError, match="poll_interval"):
+            AsyncSoftReadWriteLock(singleton.lock_file, poll_interval=0.25)
+    await wrapper.close()
 
 
 def test_get_lock_returns_singleton(lock_file: str) -> None:
