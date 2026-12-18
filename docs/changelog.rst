@@ -6,6 +6,39 @@
 
 .. towncrier release notes start
 
+.. _release-4-7-0:
+
+********************
+ 4.7.0 (2026-12-18)
+********************
+
+.. _release-4-7-0-added:
+
+Added
+=====
+
+- On Windows, ``mode=0o600`` now limits access to new :class:`~filelock.SoftFileLock` markers and
+  :class:`~filelock.StrictSoftFileLock` sentinels and claims to the owner, ``SYSTEM`` and ``Administrators``. These
+  files previously inherited the directory's permissions regardless of ``mode`` (:pr:`1229`) by :user:`radhika1314` and
+  :user:`gaborbernat`.
+
+.. _release-4-7-0-changes:
+
+Changes
+=======
+
+- Reusing a :class:`~filelock.SoftReadWriteLock` singleton through either the sync or async constructor now raises
+  ``ValueError`` if you supply a different ``heartbeat_interval``, ``stale_threshold`` or ``poll_interval``. Omit these
+  options to keep the existing values (:pr:`1228`) by :user:`mrdevel2002-ui` and :user:`gaborbernat`.
+
+.. _release-4-7-0-fixed:
+
+Fixed
+=====
+
+- On Python 3.15, importing :class:`~filelock.AsyncReadWriteLock` or :class:`~filelock.AsyncSoftReadWriteLock` and using
+  only a synchronous lock no longer prints a ``RuntimeError`` at exit (:pr:`1231`) by :user:`gaborbernat`.
+
 .. _release-4-6-2:
 
 ********************
