@@ -177,6 +177,39 @@ def test_strict_soft_unparsable_lock_path_raises_once_unchanged(
     assert lock_path.read_bytes() == content
 
 
+@pytest.mark.parametrize(
+    ("rewrite", "change_time_ns"), [pytest.param(b"b", 2, id="ctime"), pytest.param(b"bc", 1, id="size")]
+)
+def test_strict_soft_unparsable_lock_path_restarts_its_window(
+    tmp_path: Path, mocker: MockerFixture, rewrite: bytes, change_time_ns: int
+) -> None:
+    lock_path = tmp_path / "resource.lock"
+    lock_path.write_bytes(b"a")
+    os.utime(lock_path, (0, 0))
+    # utime cannot set the change time, and on Windows it may stay at the creation time.
+    lstat = Path.lstat
+    ctime_ns = 1
+
+    def observe(path: Path) -> os.stat_result:
+        found = lstat(path)
+        return os.stat_result(found, {"st_ctime_ns": ctime_ns}) if path.name == lock_path.name else found
+
+    mocker.patch.object(Path, "lstat", autospec=True, side_effect=observe)
+    patch_strict_clock(mocker, "_lock", monotonic=mocker.create_autospec(time.monotonic, side_effect=[0.0, 2.0, 4.0]))
+    lock = StrictSoftFileLock(lock_path, timeout=0)
+    with pytest.raises(Timeout):
+        lock.acquire()
+
+    lock_path.write_bytes(rewrite)
+    os.utime(lock_path, (0, 0))
+    ctime_ns = change_time_ns
+    with pytest.raises(Timeout):
+        lock.acquire()
+    with pytest.raises(SoftFileLockProtocolError, match="unchanged for 2 seconds"):
+        lock.acquire()
+    assert lock_path.read_bytes() == rewrite
+
+
 def test_strict_soft_unreadable_lock_path_blocks(tmp_path: Path, mocker: MockerFixture) -> None:
     lock_path = tmp_path / "resource.lock"
     lock_path.write_bytes(b"")

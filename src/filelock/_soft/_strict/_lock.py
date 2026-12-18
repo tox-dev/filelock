@@ -91,7 +91,7 @@ class StrictSoftFileLock(TimedReleaseLock):
     _lifetime_unsupported_reason: str = "a strict claim is never broken by age, only by force_break()"
     # Jitter reduces simultaneous directory scans under contention.
     _poll_backoff_cap: float = 0.05
-    _occupant_seen: tuple[tuple[float, int, int], float] | None = None
+    _occupant_seen: tuple[tuple[float, int, int, int], float] | None = None
 
     @property
     def claims(self) -> tuple[StrictSoftFileClaim, ...]:
@@ -185,8 +185,9 @@ class StrictSoftFileLock(TimedReleaseLock):
                     context.current = own
 
     def _occupant_unchanged_for(self, occupant: os.stat_result) -> float:
-        # A monotonic interval avoids comparing wall clocks across hosts.
-        key, now = (occupant.st_mtime, occupant.st_ino, occupant.st_size), time.monotonic()
+        # On Windows ctime can be the creation time, so a rewrite may change only the size.
+        key = (occupant.st_mtime, occupant.st_ino, occupant.st_size, occupant.st_ctime_ns)
+        now = time.monotonic()
         if (seen := self._occupant_seen) is None or seen[0] != key:
             self._occupant_seen = key, now
             return 0.0
