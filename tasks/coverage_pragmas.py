@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 
 # coverage passes the config's plugin options; this plugin takes none.
-def coverage_init(reg: Plugins, options: dict[str, str]) -> None:  # ruff:ignore[unused-function-argument]
+def coverage_init(reg: Plugins, options: dict[str, str]) -> None:  # ruff:ignore[unused-function-parameter]
     reg.add_configurer(_CapabilityPragmas())
 
 

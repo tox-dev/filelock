@@ -211,7 +211,7 @@ if sys.platform == "win32":  # pragma: win32 cover
             raise ctypes.WinError(ctypes.get_last_error())
         return descriptor
 
-    def nt_create(  # ruff:ignore[too-many-arguments, too-many-positional-arguments]  # NtCreateFile's own knobs
+    def nt_create(  # ruff:ignore[too-many-parameters, too-many-positional-parameters]  # NtCreateFile's own knobs
         path: str,
         access: int,
         attributes: int,

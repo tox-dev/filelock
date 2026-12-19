@@ -60,7 +60,7 @@ async def drain_cancellation(future: asyncio.Future[BackendOutcome[None]]) -> as
     except asyncio.CancelledError as cancellation:
         try:
             await drain_future(future)
-        except BaseException as error:  # ruff:ignore[blind-except]  # reported with the cancellation below
+        except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # reported with the cancellation below
             raise_cancelled_error(cancellation, error)
         return cancellation
     future_result(future)
@@ -149,14 +149,14 @@ def submit_call(
 def capture_call(func: Callable[[], _T]) -> BackendOutcome[_T]:
     try:
         return BackendOutcome(value=func())
-    except BaseException as error:  # ruff:ignore[blind-except]  # backend control-flow exceptions are operation results
+    except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # backend control-flow exceptions are operation results
         return BackendOutcome(error=error)
 
 
 async def capture_awaitable(awaitable: Awaitable[_T]) -> BackendOutcome[_T]:
     try:
         return BackendOutcome(value=await awaitable)
-    except BaseException as error:  # ruff:ignore[blind-except]  # backend cancellation must remain distinct from caller cancellation
+    except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # backend cancellation must remain distinct from caller cancellation
         return BackendOutcome(error=error)
 
 

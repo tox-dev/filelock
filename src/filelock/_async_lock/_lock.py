@@ -55,12 +55,12 @@ class AsyncFileLockMeta(FileLockMeta):
     __module__ = "filelock.asyncio"
 
     @override
-    def __call__(  # ruff:ignore[too-many-arguments]  # forwards the public constructor's documented parameters
-        cls: type[_AT],  # ruff:ignore[invalid-first-argument-name-for-method]  # metaclass __call__ receives the class being constructed
+    def __call__(  # ruff:ignore[too-many-parameters]  # forwards the public constructor's documented parameters
+        cls: type[_AT],  # ruff:ignore[instance-method-receiver-not-named-self]  # metaclass __call__ receives the class being constructed
         lock_file: str | os.PathLike[str],
         timeout: float = -1,
         mode: int = UNSET_FILE_MODE,
-        thread_local: bool = False,  # ruff:ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument]  # public API: positional bool kept for backwards compatibility
+        thread_local: bool = False,  # ruff:ignore[boolean-annotated-positional-parameter, boolean-positional-parameter-default]  # public API: positional bool kept for backwards compatibility
         *,
         blocking: bool = True,
         is_singleton: bool = False,
@@ -113,12 +113,12 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
     _deadlock_holder_desc: str = "BaseAsyncFileLock instance in this task"
     _constructor_lifetime_warning_stacklevel: int = 4
 
-    def __init__(  # ruff:ignore[too-many-arguments]  # public constructor: one parameter per documented lock option
+    def __init__(  # ruff:ignore[too-many-parameters]  # public constructor: one parameter per documented lock option
         self,
         lock_file: str | os.PathLike[str],
         timeout: float = -1,
         mode: int = UNSET_FILE_MODE,
-        thread_local: bool = False,  # ruff:ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument]  # public API: positional bool kept for backwards compatibility
+        thread_local: bool = False,  # ruff:ignore[boolean-annotated-positional-parameter, boolean-positional-parameter-default]  # public API: positional bool kept for backwards compatibility
         *,
         blocking: bool = True,
         is_singleton: bool = False,
@@ -396,7 +396,7 @@ class AsyncThreadLocalFileContext(AsyncFileLockContext, ThreadLocalFileContext):
     """
 
     # threading.local runs __init__ again with these arguments the first time each thread touches the context.
-    def __init__(  # ruff:ignore[too-many-arguments]  # mirrors the AsyncFileLockContext fields set at construction
+    def __init__(  # ruff:ignore[too-many-parameters]  # mirrors the AsyncFileLockContext fields set at construction
         self,
         *,
         lock_file: str,

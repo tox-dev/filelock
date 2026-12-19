@@ -223,7 +223,7 @@ def resolve_read_write_timeout(timeout: float, *, blocking: bool) -> float:
     return timeout
 
 
-def check_blocking(blocking: bool) -> None:  # ruff:ignore[boolean-type-hint-positional-argument]  # validates the option's own value
+def check_blocking(blocking: bool) -> None:  # ruff:ignore[boolean-annotated-positional-parameter]  # validates the option's own value
     if not isinstance(blocking, bool):
         msg = f"blocking must be a bool, not {type(blocking).__name__}"
         raise TypeError(msg)

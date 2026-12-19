@@ -186,7 +186,7 @@ class ThreadLocalFileContext(FileLockContext, local):
     current: FileLockContext
 
     # threading.local runs __init__ again with these arguments the first time each thread touches the context.
-    def __init__(  # ruff:ignore[too-many-arguments]  # mirrors the FileLockContext fields set at construction
+    def __init__(  # ruff:ignore[too-many-parameters]  # mirrors the FileLockContext fields set at construction
         self,
         *,
         lock_file: str,

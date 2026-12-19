@@ -74,12 +74,12 @@ class BaseFileLock(LockAcquisition, contextlib.ContextDecorator, metaclass=FileL
         cls._instances_under_construction = set()
         register_fork_class(cls)
 
-    def __init__(  # ruff:ignore[too-many-arguments]  # public constructor: one parameter per documented lock option
+    def __init__(  # ruff:ignore[too-many-parameters]  # public constructor: one parameter per documented lock option
         self,
         lock_file: str | os.PathLike[str],
         timeout: float = -1,
         mode: int = UNSET_FILE_MODE,
-        thread_local: bool = True,  # ruff:ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument]  # public API: positional bool kept for backwards compatibility
+        thread_local: bool = True,  # ruff:ignore[boolean-annotated-positional-parameter, boolean-positional-parameter-default]  # public API: positional bool kept for backwards compatibility
         *,
         blocking: bool = True,
         is_singleton: bool = False,
@@ -386,7 +386,7 @@ class BaseFileLock(LockAcquisition, contextlib.ContextDecorator, metaclass=FileL
         cls._instances_lock = RLock()
         cls._instances_under_construction = set()
 
-    def _singleton_extra_mismatches(  # ruff:ignore[no-self-use]  # the base class adds no options of its own
+    def _singleton_extra_mismatches(  # ruff:ignore[unused-self]  # the base class adds no options of its own
         self, _kwargs: Mapping[str, ExtraValue], /
     ) -> dict[str, tuple[str, str]]:
         # Only the subclass knows its extra options' defaults.

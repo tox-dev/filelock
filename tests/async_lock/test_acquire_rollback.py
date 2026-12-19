@@ -132,7 +132,7 @@ async def test_registration_failure_rolls_back_and_surfaces_cleanup(tmp_path: Pa
                 raise rollback_error
             self._context.lock_file_fd = None
 
-        def _register_context_descriptor(self) -> None:  # ruff:ignore[no-self-use]  # overrides a base instance method
+        def _register_context_descriptor(self) -> None:  # ruff:ignore[unused-self]  # overrides a base instance method
             raise registration_error
 
     lock = Lock(tmp_path / "a", run_in_executor=False)
@@ -175,7 +175,7 @@ async def test_acquire_failure_with_registration_failure_rolls_back(
                 raise rollback_error
             self._context.lock_file_fd = None
 
-        def _register_context_descriptor(self) -> None:  # ruff:ignore[no-self-use]  # overrides a base instance method
+        def _register_context_descriptor(self) -> None:  # ruff:ignore[unused-self]  # overrides a base instance method
             raise registration_error
 
     lock = Lock(tmp_path / "a", run_in_executor=False)

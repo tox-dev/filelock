@@ -70,7 +70,7 @@ class _TaskOwners:
         ] = {}
         self._transition_waiters: set[ConcurrentFuture[None]] = set()
 
-    async def acquire(  # ruff:ignore[too-many-arguments]  # one keyword per piece of wrapper state the table consults
+    async def acquire(  # ruff:ignore[too-many-parameters]  # one keyword per piece of wrapper state the table consults
         self,
         mode: Literal["read", "write"],
         *,
@@ -120,7 +120,7 @@ class _TaskOwners:
         self._finish_transition(mode=mode, holds={task: _TaskHold(depths={via: 1})})
         await check_after_enter()
 
-    def _admit(  # ruff:ignore[too-many-arguments]  # the acquire's state, passed through under the table lock
+    def _admit(  # ruff:ignore[too-many-parameters]  # the acquire's state, passed through under the table lock
         self,
         task: asyncio.Task[object],  # simplint: ignore[imprecise-annotation]  # task results vary
         mode: Literal["read", "write"],

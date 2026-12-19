@@ -250,7 +250,7 @@ def open_record(
     except BaseException as read_error:  # preserve read and descriptor cleanup errors
         try:
             os.close(fd)
-        except BaseException as close_error:  # ruff:ignore[blind-except]  # preserve read and descriptor cleanup errors
+        except BaseException as close_error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve read and descriptor cleanup errors
             raise_cleanup_errors("strict record read cleanup failed", read_error, close_error)
         raise
     return fd, record

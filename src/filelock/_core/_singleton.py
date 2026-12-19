@@ -57,12 +57,12 @@ class FileLockMeta(ABCMeta):
     _instances_under_construction: set[str]
 
     @override
-    def __call__(  # ruff:ignore[too-many-arguments]  # forwards the public constructor's documented parameters
+    def __call__(  # ruff:ignore[too-many-parameters]  # forwards the public constructor's documented parameters
         cls: type[_T],
         lock_file: str | os.PathLike[str],
         timeout: float = -1,
         mode: int = UNSET_FILE_MODE,
-        thread_local: bool = True,  # ruff:ignore[boolean-type-hint-positional-argument, boolean-default-value-positional-argument]  # public positional argument
+        thread_local: bool = True,  # ruff:ignore[boolean-annotated-positional-parameter, boolean-positional-parameter-default]  # public positional argument
         *,
         blocking: bool = True,
         is_singleton: bool = False,

@@ -103,14 +103,14 @@ class AsyncAcquisition(AsyncRelease):
             acquire_error: BaseException | None = None
             try:
                 await drain_future(acquire_future)
-            except BaseException as error:  # ruff:ignore[blind-except]  # reported with the cancellation below
+            except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # reported with the cancellation below
                 acquire_error = error
 
             rollback_error: BaseException | None = None
             if self.is_locked:
                 try:
                     await self._undo_async_acquire()
-                except BaseException as error:  # ruff:ignore[blind-except]  # reported with the cancellation below
+                except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # reported with the cancellation below
                     rollback_error = error
 
             if acquire_error is not None:
@@ -158,16 +158,16 @@ class AsyncAcquisition(AsyncRelease):
         tracking_error: BaseException | None = None
         try:
             self._register_context_descriptor()
-        except BaseException as error:  # ruff:ignore[blind-except]  # preserve registration and acquisition failures
+        except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve registration and acquisition failures
             registration_error = error
             try:
                 # Rollback may fail too; retain the fd so a child can close it without another identity probe.
                 self._register_unverified_context_descriptor()
-            except BaseException as error:  # ruff:ignore[blind-except]  # pragma: no cover - allocation/control-flow during fallback
+            except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # pragma: no cover - allocation/control-flow during fallback
                 tracking_error = error
         try:
             await self._undo_async_acquire()
-        except BaseException as rollback_error:  # ruff:ignore[blind-except]  # preserve rollback and acquisition failures
+        except BaseException as rollback_error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve rollback and acquisition failures
             if registration_error is None and tracking_error is None:
                 self._raise_acquire_rollback_errors(acquisition_error, rollback_error)
             raise_cleanup_errors(
@@ -192,11 +192,11 @@ class AsyncAcquisition(AsyncRelease):
         try:
             # Rollback may fail too; retain the fd so a child can close it without another identity probe.
             self._register_unverified_context_descriptor()
-        except BaseException as error:  # ruff:ignore[blind-except]  # pragma: no cover - allocation/control-flow during fallback
+        except BaseException as error:  # ruff:ignore[catch-exception-or-base-exception]  # pragma: no cover - allocation/control-flow during fallback
             tracking_error = error
         try:
             await self._undo_async_acquire()
-        except BaseException as rollback_error:  # ruff:ignore[blind-except]  # preserve rollback and registration failures
+        except BaseException as rollback_error:  # ruff:ignore[catch-exception-or-base-exception]  # preserve rollback and registration failures
             raise_cleanup_errors(
                 "descriptor registration cleanup failed", registration_error, tracking_error, rollback_error
             )
@@ -212,7 +212,7 @@ class AsyncAcquisition(AsyncRelease):
             callback_context = callback_error.__context__
             try:
                 await self._undo_async_acquire()
-            except BaseException as release_error:  # ruff:ignore[blind-except]  # both errors surface via the group below
+            except BaseException as release_error:  # ruff:ignore[catch-exception-or-base-exception]  # both errors surface via the group below
                 raise_body_and_release(callback_error, release_error)
             callback_error.__context__ = callback_context
             raise
@@ -229,7 +229,7 @@ class AsyncAcquisition(AsyncRelease):
         if self.is_locked:
             try:
                 await self._undo_async_acquire()
-            except BaseException as rollback_error:  # ruff:ignore[blind-except]  # both backend errors must surface
+            except BaseException as rollback_error:  # ruff:ignore[catch-exception-or-base-exception]  # both backend errors must surface
                 self._raise_acquire_rollback_errors(acquire_error, rollback_error)
         raise acquire_error
 

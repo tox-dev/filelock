@@ -116,7 +116,7 @@ class ReadWriteLock(
         timeout: float = -1,
         *,
         blocking: bool = True,
-        is_singleton: bool = True,  # ruff:ignore[unused-method-argument]  # consumed by ReadWriteLockMeta.__call__
+        is_singleton: bool = True,  # ruff:ignore[unused-method-parameter]  # consumed by ReadWriteLockMeta.__call__
     ) -> None:
         super().__init__(lock_file)
         self.timeout = timeout
