@@ -1765,3 +1765,45 @@ Both functions raise ``OSError`` with :data:`errno.ENOSYS` when the Python build
 The :class:`FileLock <filelock.FileLock>` and :class:`AsyncFileLock <filelock.AsyncFileLock>` aliases continue to select
 their soft implementations on those builds. For timeout, reentrancy, singleton, lifetime, or stale-break behavior, use
 :class:`FileLock <filelock.FileLock>`.
+
+*************************************************************
+ Take over a job from a launcher that may still wake up
+*************************************************************
+
+Releasing a lock when its holder dies does not stop a launcher that was delayed. It can acquire the lock after recovery
+has released it and start work the new generation already owns. Put the check that decides whether a launcher may act
+inside the same critical section as its claim. Recovery bumps the generation under the same lock, so a late launcher
+sees the new value and returns:
+
+.. code-block:: python
+
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from filelock import FileLock
+
+
+    def recover(job: Path, old: str, new: str) -> None:
+        with FileLock(job / "launch.lock"):
+            owner = job / "owner"
+            if owner.read_text(encoding="utf-8") == old:
+                pending = job / "owner.tmp"
+                pending.write_text(new, encoding="utf-8")
+                pending.replace(owner)
+
+
+    def launch(job: Path, generation: str, submit: Callable[[str], None]) -> None:
+        with FileLock(job / "launch.lock"):
+            if (job / "owner").read_text(encoding="utf-8") != generation:
+                return
+            (job / "claimed").touch(exist_ok=False)  # a second claim raises FileExistsError
+            submit(job.name)
+
+Every launcher and recovery process must use the same lock path. The ``claimed`` file records that a start was
+attempted in some generation and stays in place across takeovers. It does not record whether the runner accepted the
+job. If a launcher dies inside ``submit``, check with the runner before retrying, and have the runner deduplicate
+requests by job ID.
+
+This pattern assumes one host and a local filesystem. It does not protect against power loss, and it is not a
+substitute for a network filesystem lock. A live launcher stuck inside ``submit`` keeps recovery waiting, which is the
+intended behavior: recovery should not start the job while its holder may still be running it.
