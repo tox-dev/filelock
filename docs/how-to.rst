@@ -104,9 +104,12 @@ an append to a shared file, a resource that cannot be produced twice.
  Check ownership inside the lock before starting work
 *****************************************************
 
-A lock released when its holder dies does not stop a launcher that was delayed rather than dead. The delayed launcher
-can acquire the lock after recovery has released it and start a job that now belongs to another generation. Check the
-generation and claim the start in the same critical section:
+A delayed launcher can acquire the lock after another process has taken over its job. Give each attempt a unique
+generation ID. Under the same lock, check that the launcher still owns the job and claim it before submitting.
+
+Use a local filesystem on one host. Give each job a stable directory named after its unique job ID. Before starting
+any launchers, write the first generation ID to ``owner`` without a trailing newline. Use a fresh ID for each takeover.
+All launchers and recovery processes must use the same lock file.
 
 .. code-block:: python
 
@@ -128,20 +131,17 @@ generation and claim the start in the same critical section:
     def launch(job: Path, generation: str, submit: Callable[[str], None]) -> None:
         with FileLock(job / "launch.lock"):
             if (job / "owner").read_text(encoding="utf-8") != generation:
-                return  # a newer generation owns this job
-            (job / "claimed").touch(exist_ok=False)  # a second claim raises FileExistsError
+                return
+            (job / "claimed").touch(exist_ok=False)
             submit(job.name)
 
-Each job has a stable directory named after its unique ID, with ``owner`` holding the current generation. Every
-launcher and every recovery process must use the same lock file. After ``recover(job, "g1", "g2")``, a delayed
-``launch(job, "g1", submit)`` returns without submitting.
+After ``recover(job, "g1", "g2")`` changes the owner to ``g2``, a delayed ``launch(job, "g1", submit)`` returns without
+submitting. If ``g1`` claimed the job first, ``launch(job, "g2", submit)`` raises :class:`FileExistsError`. The claim
+belongs to the job and survives a change of owner.
 
-The ``claimed`` file records that a launch started, not that the runner accepted it. If the launcher dies inside
-``submit``, check with the runner before retrying, and have the runner deduplicate requests by job ID. A launcher that
-hangs inside ``submit`` keeps the lock, so recovery waits for it.
-
-This pattern assumes one host and a local filesystem. It does not cover power loss mid-write or network mounts. Test
-those cases for your own system.
+This allows at most one submission attempt. A launcher that hangs in ``submit`` holds the lock and blocks recovery. If
+it dies after creating ``claimed``, the file blocks retries even if the runner never received the job. Check with the
+runner before retrying and have it deduplicate requests by job ID. This example excludes power loss and network mounts.
 
 **********************
  Handle lock timeouts
