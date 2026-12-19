@@ -100,6 +100,49 @@ Reach for real exclusion (:class:`StrictSoftFileLock <filelock.StrictSoftFileLoc
 :class:`FileLock <filelock.FileLock>`) when losing the lock costs more than repeated work: a non-idempotent migration,
 an append to a shared file, a resource that cannot be produced twice.
 
+*****************************************************
+ Check ownership inside the lock before starting work
+*****************************************************
+
+A lock released when its holder dies does not stop a launcher that was delayed rather than dead. The delayed launcher
+can acquire the lock after recovery has released it and start a job that now belongs to another generation. Check the
+generation and claim the start in the same critical section:
+
+.. code-block:: python
+
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from filelock import FileLock
+
+
+    def recover(job: Path, old: str, new: str) -> None:
+        with FileLock(job / "launch.lock"):
+            owner = job / "owner"
+            if owner.read_text(encoding="utf-8") == old:
+                pending = job / "owner.tmp"
+                pending.write_text(new, encoding="utf-8")
+                pending.replace(owner)
+
+
+    def launch(job: Path, generation: str, submit: Callable[[str], None]) -> None:
+        with FileLock(job / "launch.lock"):
+            if (job / "owner").read_text(encoding="utf-8") != generation:
+                return  # a newer generation owns this job
+            (job / "claimed").touch(exist_ok=False)  # a second claim raises FileExistsError
+            submit(job.name)
+
+Each job has a stable directory named after its unique ID, with ``owner`` holding the current generation. Every
+launcher and every recovery process must use the same lock file. After ``recover(job, "g1", "g2")``, a delayed
+``launch(job, "g1", submit)`` returns without submitting.
+
+The ``claimed`` file records that a launch started, not that the runner accepted it. If the launcher dies inside
+``submit``, check with the runner before retrying, and have the runner deduplicate requests by job ID. A launcher that
+hangs inside ``submit`` keeps the lock, so recovery waits for it.
+
+This pattern assumes one host and a local filesystem. It does not cover power loss mid-write or network mounts. Test
+those cases for your own system.
+
 **********************
  Handle lock timeouts
 **********************
