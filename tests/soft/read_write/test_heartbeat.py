@@ -264,26 +264,11 @@ def test_heartbeat_reports_refresh_failures_that_outlast_the_margin(lock_file: s
         lock.close()
 
 
-def test_heartbeat_reports_a_refresh_later_than_the_stale_threshold(lock_file: str, mocker: MockerFixture) -> None:
-    # A peer could already have evicted the record the late refresh rewrote, so the hold cannot stand on it.
-    seen: list[LeaseCompromise] = []
-    lock = make_lock(lock_file, heartbeat_interval=10, stale_threshold=30, on_compromise=seen.append)
-    lock.acquire_write(timeout=2)
-    try:
-        hold = lock._hold
-        assert hold is not None
-        mocker.patch.object(Participant, "heartbeat", autospec=True, return_value=("ok", None))
-        mocker.patch(
-            "filelock._soft._read_write._hold.lease_clock",
-            autospec=True,
-            side_effect=lambda: hold.last_refresh + lock.stale_threshold,
-        )
-        assert not hold.refresh(lock, lock._report_compromise)
-        assert [compromise.reason for compromise in seen] == ["evicted"]
-    finally:
-        mocker.stopall()
-        lock.release(force=True)
-        lock.close()
+def test_heartbeat_reports_eviction_at_the_stale_threshold(lock: SoftReadWriteLock, mocker: MockerFixture) -> None:
+    clock = mocker.patch("filelock._soft._read_write._lock.lease_clock", autospec=True, return_value=0.0)
+    with lock.write_lock(timeout=2):
+        clock.return_value = lock.stale_threshold
+        assert _wait_for_compromise(lock).reason == "evicted"
 
 
 @pytest.mark.skipif(not CAPABILITIES["suspend-clock"], reason="needs a clock that counts host suspension")

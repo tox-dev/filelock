@@ -1164,8 +1164,10 @@ nonce:
   that admits the contender, then remove the old record.
 - Each contender measures time between its own observations. It can detect stale records even when the file server's
   clock and the hosts' clocks disagree.
-- The heartbeat also re-reads the latest snapshot, so an evicted holder learns it on its next tick: the thread stops,
-  the lock sets :attr:`compromise <filelock.SoftReadWriteLock.compromise>`, and ``on_compromise`` runs.
+- The heartbeat reports ``evicted`` if the latest snapshot excludes the holder or at least ``stale_threshold`` seconds
+  pass between renewals. Even if the record update succeeds, a peer may already have decided to evict the holder.
+  The lock sets :attr:`compromise <filelock.SoftReadWriteLock.compromise>` and calls ``on_compromise`` before the
+  heartbeat thread stops.
 - A waiting participant that goes at least its own ``stale_threshold`` between record writes, or between a write and
   its commit, withdraws and starts under a new token. A peer may have judged its old record stale and can still remove
   that name after the participant resumes.
