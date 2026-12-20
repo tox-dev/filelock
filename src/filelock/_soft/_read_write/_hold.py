@@ -150,7 +150,11 @@ class Hold:
             report(self, "refresh-failed", failure)
             return False
         if outcome == "ok":
-            self.last_refresh = lease_clock()
+            # A refresh this late proves nothing: a peer was already free to evict the record it just rewrote.
+            if (now := lease_clock()) - self.last_refresh >= lock.stale_threshold:
+                report(self, "evicted", None)
+                return False
+            self.last_refresh = now
             return True
         if outcome == "lost":
             report(self, "evicted", None)
