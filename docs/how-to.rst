@@ -1324,8 +1324,8 @@ combinations hold:
     - - ``SoftFileLock`` with ``SoftFileLease``
       - Yes, from filelock 4.4.0 on and while the legacy contender's ``lifetime`` is ``None``: it waits, and reclaims
         the marker only once its holder's process is provably gone, which a holder on another host never is. A
-        ``lifetime`` instead removes a marker its holder has not refreshed for that long, live or not. A pre-4.4.0
-        ``SoftFileLock`` reads the protocol 2 marker as malformed and evicts it.
+        ``lifetime`` lets a waiter try to remove a marker its holder has not refreshed for that long, live or not.
+        A pre-4.4.0 ``SoftFileLock`` reads the protocol 2 marker as malformed and evicts it.
     - - ``StrictSoftFileLock`` with ``SoftFileLease``
       - The lease waits out a strict holder, but a strict contender never reclaims an expired lease.
 
@@ -1337,8 +1337,8 @@ The ``lifetime`` value sets the age at which a :class:`SoftFileLock <filelock.So
 A ``UnixFileLock`` that has already fallen back after ``ENOSYS`` also accepts a ``lifetime`` assignment for that path.
 A waiter may enter after that age even while the previous holder continues its protected operation. The age is the
 waiter's wall clock minus the marker's modification time, which the writer's or the file server's clock stamped, so
-every host must keep its clock in sync: a waiter whose clock runs ``lifetime`` ahead removes a marker written a moment
-ago. ``SoftFileLease`` compares no clocks across hosts.
+every host must keep its clock in sync. A waiter whose clock runs ``lifetime`` ahead may remove a new marker.
+``SoftFileLease`` compares no clocks across hosts.
 
 .. code-block:: python
 
@@ -1373,9 +1373,9 @@ why that backend cannot age out a holder, or refuse the keyword outright:
       - Disables age-based removal.
       - Shared-marker recovery and forced breaking can still remove the marker.
     - - ``SoftFileLock``, non-``None``
-      - Removes a marker after the configured age. On Windows a marker its live holder keeps open is left in place,
-        so the break waits for the holder to exit.
-      - A live holder may overlap its successor, except on Windows, where the holder keeps the marker until it exits.
+      - Tries to reclaim the marker after the configured age. Windows refuses to rename the marker while the holder
+        keeps it open, so the waiter can time out even after expiry.
+      - A live holder may overlap its successor if the waiter can replace the marker.
     - - ``UnixFileLock`` after fallback, assigned non-``None``
       - Removes a soft marker after the configured age on that resolved path.
       - A live holder may overlap its successor.

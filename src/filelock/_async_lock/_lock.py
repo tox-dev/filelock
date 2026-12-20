@@ -143,7 +143,8 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
         :param blocking: retry until the timeout expires
         :param is_singleton: reuse the instance for the same path
         :param poll_interval: seconds between attempts
-        :param lifetime: maximum age of a soft marker before another process can reclaim it
+        :param lifetime: age in seconds at which a waiter may try to reclaim a soft marker. On Windows, the waiter
+            cannot rename the marker while the holder keeps it open.
         :param context_error_policy: chain or group errors from the body and release
         :param close_error_policy: whether to propagate native descriptor close errors
         :param fallback_to_soft: allow a Unix lock to use a soft marker when flock is unavailable

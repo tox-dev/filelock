@@ -1,1 +1,1 @@
-On Windows, ``lifetime`` cannot break a marker that its live holder keeps open: the marker stays and the break waits for the holder to exit. The behavior table in the how-to page and the ``lifetime`` docstring said it always removed the marker.
+Explain why a ``SoftFileLock`` waiter on Windows can time out even after ``lifetime`` expires.
