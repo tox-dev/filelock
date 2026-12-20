@@ -1373,8 +1373,9 @@ why that backend cannot age out a holder, or refuse the keyword outright:
       - Disables age-based removal.
       - Shared-marker recovery and forced breaking can still remove the marker.
     - - ``SoftFileLock``, non-``None``
-      - Removes a marker after the configured age.
-      - A live holder may overlap its successor.
+      - Removes a marker after the configured age. On Windows a marker its live holder keeps open is left in place,
+        so the break waits for the holder to exit.
+      - A live holder may overlap its successor, except on Windows, where the holder keeps the marker until it exits.
     - - ``UnixFileLock`` after fallback, assigned non-``None``
       - Removes a soft marker after the configured age on that resolved path.
       - A live holder may overlap its successor.
