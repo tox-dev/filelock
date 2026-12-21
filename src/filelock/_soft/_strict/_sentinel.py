@@ -56,7 +56,12 @@ _LEGACY_SENTINEL: Final[bytes] = STRICT_SOFT_SENTINEL_RECORD.encode()
 
 
 def open_or_create_sentinel(
-    lock_file: str, path: Path, mode: int, unchanged_for: Callable[[os.stat_result], float]
+    lock_file: str,
+    path: Path,
+    mode: int,
+    unchanged_for: Callable[[os.stat_result], float],
+    *,
+    explicit_mode: bool = False,
 ) -> int | None:
     try:
         return _open_sentinel(lock_file, path, unchanged_for)
@@ -65,7 +70,7 @@ def open_or_create_sentinel(
 
     _reclaim_sentinel_private_records(lock_file, path)
     try:
-        publication_cleanup_error = publish_record(os.fspath(path), _LEGACY_SENTINEL, mode)
+        publication_cleanup_error = publish_record(os.fspath(path), _LEGACY_SENTINEL, mode, explicit_mode=explicit_mode)
     except PrivateRecordReclaimedError:
         return None
     except (NotImplementedError, OSError) as error:

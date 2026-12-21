@@ -137,10 +137,18 @@ class StrictSoftFileLock(TimedReleaseLock):
         directory_mode: Final[int] = (mode := self._open_mode()) | (mode & 0o444) >> 2
         try:
             self._discard_pending_doorways(exited_only=True, deadline=deadline)
-            ensure_protocol_directory(self.lock_file, coordination_directory, directory_mode)
-            ensure_claim_directory(self.lock_file, claim_directory, directory_mode)
+            ensure_protocol_directory(
+                self.lock_file, coordination_directory, directory_mode, explicit_mode=self.has_explicit_mode
+            )
+            ensure_claim_directory(
+                self.lock_file, claim_directory, directory_mode, explicit_mode=self.has_explicit_mode
+            )
             sentinel_fd = open_or_create_sentinel(
-                self.lock_file, lock_path, self._open_mode(), self._occupant_unchanged_for
+                self.lock_file,
+                lock_path,
+                self._open_mode(),
+                self._occupant_unchanged_for,
+                explicit_mode=self.has_explicit_mode,
             )
         except RetryDoorwayError:
             return
@@ -267,7 +275,13 @@ class StrictSoftFileLock(TimedReleaseLock):
             self._publish_windows_claim(claim_directory, intent_name, token)
             return None
         with pin_claim_directory(claim_directory):  # pragma: win32 no cover
-            return publish_record(intent_path, claim_record(token), self._open_mode(), open_claim_directory)
+            return publish_record(
+                intent_path,
+                claim_record(token),
+                self._open_mode(),
+                open_claim_directory,
+                explicit_mode=self.has_explicit_mode,
+            )
 
     def _publish_windows_claim(self, claim_directory: Path, name: str, token: str) -> None:  # pragma: win32 cover
         protection = self._context.claim_protection
