@@ -103,7 +103,7 @@ def publish_record(
     mode: int,
     directory_opener: Callable[[str], int] | None = None,
     *,
-    explicit_mode: bool = False,
+    explicit_mode: bool,
 ) -> BaseException | None:
     directory, public_name = os.path.split(public_path)
     directory = directory or os.curdir
@@ -135,7 +135,7 @@ def _publish_record_in_directory(
     mode: int,
     record: bytes,
     *,
-    explicit_mode: bool = False,
+    explicit_mode: bool,
 ) -> None:
     flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | O_BINARY
     if (o_nofollow := getattr(os, "O_NOFOLLOW", None)) is not None:  # pragma: needs o-nofollow
@@ -180,7 +180,7 @@ def _publish_record_in_directory(
 
 
 def _apply_record_mode(fd: int, mode: int, *, explicit_mode: bool) -> None:
-    if explicit_mode and sys.platform != "win32":
+    if explicit_mode and sys.platform != "win32":  # pragma: win32 no cover
         with contextlib.suppress(PermissionError):
             os.fchmod(fd, mode & ~(stat.S_IWGRP | stat.S_IWOTH))
 

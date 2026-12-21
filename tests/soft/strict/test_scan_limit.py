@@ -59,7 +59,7 @@ def test_strict_soft_claim_flood_after_preflight(
         mode: int,
         unchanged_for: Callable[[os.stat_result], float],
         *,
-        explicit_mode: bool = False,
+        explicit_mode: bool,
     ) -> int | None:
         write_foreign_claim(claims, "0" * 32)
         write_foreign_claim(claims, "1" * 32)
@@ -143,7 +143,7 @@ def test_strict_soft_first_scan_names_overfull_directory(initialized_lock_path: 
         mode: int,
         unchanged_for: Callable[[os.stat_result], float],
         *,
-        explicit_mode: bool = False,
+        explicit_mode: bool,
     ) -> int | None:
         for index in range(3):
             (claims / f".probe-v1-{index:032x}.tmp").touch()

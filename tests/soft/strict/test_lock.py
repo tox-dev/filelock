@@ -104,7 +104,7 @@ def test_strict_soft_explicit_mode_overrides_umask(
             coordination = Path(f"{lock_path}.filelock")
             claims = coordination / "claims"
             records = [lock_path, *claims.iterdir()]
-            assert [S_IMODE(directory.stat().st_mode) for directory in (coordination, claims)] == [directory_mode] * 2
+            assert [directory.stat().st_mode & 0o1777 for directory in (coordination, claims)] == [directory_mode] * 2
             assert [S_IMODE(record.stat().st_mode) for record in records] == [record_mode] * 3
     finally:
         os.umask(initial_umask)

@@ -61,7 +61,7 @@ def open_or_create_sentinel(
     mode: int,
     unchanged_for: Callable[[os.stat_result], float],
     *,
-    explicit_mode: bool = False,
+    explicit_mode: bool,
 ) -> int | None:
     try:
         return _open_sentinel(lock_file, path, unchanged_for)

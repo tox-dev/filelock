@@ -458,7 +458,7 @@ def test_strict_soft_sentinel_removed_after_publication_backs_off(tmp_path: Path
     real_publish = publish_record
 
     def legacy_break_lock_after_publication(
-        public_path: str, record: bytes, mode: int, *, explicit_mode: bool = False
+        public_path: str, record: bytes, mode: int, *, explicit_mode: bool
     ) -> BaseException | None:
         # With timeout=0 the acquire gives up before any claim, so the sentinel is the only record published.
         cleanup_error = real_publish(public_path, record, mode, explicit_mode=explicit_mode)

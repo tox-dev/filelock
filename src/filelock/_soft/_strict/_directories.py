@@ -100,7 +100,7 @@ class _ScanLimits:
 LIMITS: Final[_ScanLimits] = _ScanLimits(claims=1024, entries=16_384, read_grace=0.5)
 
 
-def ensure_claim_directory(lock_file: str, directory: Path, mode: int, *, explicit_mode: bool = False) -> None:
+def ensure_claim_directory(lock_file: str, directory: Path, mode: int, *, explicit_mode: bool) -> None:
     if not (SUPPORTS.open_dir_fd and SUPPORTS.mkdir_dir_fd):  # pragma: lacks dir-fd
         try:
             pinned = pin_directories(directory.parent, acquiring=True)
@@ -144,7 +144,7 @@ def ensure_protocol_directory(
     mode: int,
     parent_fd: int | None = None,
     *,
-    explicit_mode: bool = False,
+    explicit_mode: bool,
 ) -> None:
     created = False
     try:
@@ -177,9 +177,9 @@ def ensure_protocol_directory(
             found = _owned_protocol_directory(lock_file, directory, fd, parent_fd)
             if directory.name != CLAIM_DIRECTORY_NAME:
                 _refuse_unrelated_coordination_entries(lock_file, directory, fd)
-            _settle_opened_directory_mode(
-                lock_file, directory, mode, fd, found, explicit_mode=explicit_mode and created
-            )
+            if not (created and explicit_mode):
+                mode &= found.st_mode
+            _settle_opened_directory_mode(lock_file, directory, mode, fd, found)
         finally:
             os.close(fd)
 
@@ -205,17 +205,10 @@ def _owned_protocol_directory(
     return found
 
 
-def _settle_opened_directory_mode(  # ruff:ignore[too-many-parameters]  # mode settles an opened directory descriptor
-    lock_file: str,
-    directory: Path,
-    mode: int,
-    fd: int,
-    found: os.stat_result,
-    *,
-    explicit_mode: bool = False,
+def _settle_opened_directory_mode(
+    lock_file: str, directory: Path, mode: int, fd: int, found: os.stat_result
 ) -> None:  # pragma: win32 no cover
-    granted = mode & 0o777 if explicit_mode else found.st_mode & mode & 0o777
-    settled = found.st_mode & 0o7000 | granted | stat.S_ISVTX
+    settled = found.st_mode & 0o7000 | mode & 0o777 | stat.S_ISVTX
     if directory.name == CLAIM_DIRECTORY_NAME:
         _refuse_unrelated_claim_entries(lock_file, directory, fd)
     if sys.platform != "win32" and found.st_uid == os.geteuid() and settled != stat.S_IMODE(found.st_mode):
