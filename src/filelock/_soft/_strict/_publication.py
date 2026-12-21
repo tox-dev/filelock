@@ -103,7 +103,7 @@ def publish_record(
     mode: int,
     directory_opener: Callable[[str], int] | None = None,
     *,
-    explicit: bool = False,
+    explicit: bool,
 ) -> BaseException | None:
     directory, public_name = os.path.split(public_path)
     directory = directory or os.curdir
@@ -143,8 +143,8 @@ def _publish_record_in_directory(
     private_identity: tuple[int, int] | None = None
     try:
         private_fd = open_relative(directory_ref, names[0], flags, mode & ~(stat.S_IWGRP | stat.S_IWOTH), opened)
-        _apply_record_mode(private_fd, mode, explicit=explicit)
         private_identity = file_identity(os.fstat(private_fd))
+        _apply_record_mode(private_fd, mode, explicit=explicit)
         write_all(private_fd, record)
         _link_private_record(directory_ref, names, private_identity)
     except BaseException as publication_error:  # preserve publication and cleanup errors
@@ -178,10 +178,9 @@ def _publish_record_in_directory(
 
 
 def _apply_record_mode(fd: int, mode: int, *, explicit: bool) -> None:  # pragma: win32 no cover
-    # An explicit mode must survive the umask, as it does for the lock file itself. This runs on a path that had no
-    # chmod before, so a filesystem that refuses one keeps the mode it created rather than failing the acquisition.
+    # Some filesystems deny chmod even on a newly created record.
     if explicit and sys.platform != "win32":
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(PermissionError):
             os.fchmod(fd, mode & ~(stat.S_IWGRP | stat.S_IWOTH))
 
 

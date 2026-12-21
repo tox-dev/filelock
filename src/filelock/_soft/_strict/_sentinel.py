@@ -56,7 +56,7 @@ _LEGACY_SENTINEL: Final[bytes] = STRICT_SOFT_SENTINEL_RECORD.encode()
 
 
 def open_or_create_sentinel(
-    lock_file: str, path: Path, mode: int, unchanged_for: Callable[[os.stat_result], float], *, explicit: bool = False
+    lock_file: str, path: Path, mode: int, unchanged_for: Callable[[os.stat_result], float], *, explicit: bool
 ) -> int | None:
     try:
         return _open_sentinel(lock_file, path, unchanged_for)

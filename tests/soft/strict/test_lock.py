@@ -95,9 +95,6 @@ def test_strict_soft_lets_only_the_owner_write_its_records(  # pragma: needs fil
 def test_strict_soft_applies_an_explicit_mode_past_the_umask(  # pragma: needs file-mode
     umask: int, mode: int, directory_mode: int, record_mode: int, tmp_path: Path
 ) -> None:
-    # An explicit mode names the permissions of the protocol directories, the sentinel and the claim records.
-    # A directory also gets the search bit its read bit implies, so 0o644 becomes 0o1755 rather than 0o1744; that
-    # predates this change and is deliberate, since a directory nobody can enter is useless.
     lock_path = tmp_path / "resource.lock"
     lock = StrictSoftFileLock(lock_path, mode=mode)
     coordination = Path(f"{lock_path}.filelock")
@@ -125,10 +122,9 @@ def test_strict_soft_applies_an_explicit_mode_past_the_umask(  # pragma: needs f
         pytest.param(0o777, 0o750, 0o1750, id="existing-wider-narrowed"),
     ],
 )
-def test_strict_soft_leaves_an_existing_directory_mode_alone(  # pragma: needs file-mode
+def test_strict_soft_never_widens_an_existing_directory(  # pragma: needs file-mode
     existing_mode: int, mode: int, expected: int, tmp_path: Path
 ) -> None:
-    # A directory that is already there keeps the mode it has, as the lock file does: a later run cannot widen it.
     lock_path = tmp_path / "resource.lock"
     coordination = Path(f"{lock_path}.filelock")
     coordination.mkdir()
@@ -142,7 +138,6 @@ def test_strict_soft_leaves_an_existing_directory_mode_alone(  # pragma: needs f
 
 @NEEDS_FILE_MODE
 def test_strict_soft_default_mode_follows_the_umask(tmp_path: Path) -> None:  # pragma: needs file-mode
-    # Without an explicit mode the umask keeps its say, as it does for the lock file itself.
     lock_path = tmp_path / "resource.lock"
     lock = StrictSoftFileLock(lock_path)
     coordination = Path(f"{lock_path}.filelock")
@@ -161,7 +156,6 @@ def test_strict_soft_default_mode_follows_the_umask(tmp_path: Path) -> None:  # 
 def test_strict_soft_keeps_a_record_whose_mode_cannot_be_applied(
     tmp_path: Path, mocker: MockerFixture
 ) -> None:  # pragma: win32 no cover
-    # A filesystem that refuses the chmod of a record must not fail the acquisition.
     real_fchmod = os.fchmod
 
     def refuse_records(fd: int, mode: int) -> None:
@@ -174,6 +168,27 @@ def test_strict_soft_keeps_a_record_whose_mode_cannot_be_applied(
 
     with lock:
         assert (lock.is_locked, len(lock.claims)) == (True, 2)
+
+
+@NEEDS_FILE_MODE
+def test_strict_soft_preserves_a_replacement_when_chmod_fails(  # pragma: needs file-mode
+    tmp_path: Path, mocker: MockerFixture
+) -> None:
+    real_fchmod = os.fchmod
+
+    def replace_record(fd: int, mode: int) -> None:
+        if S_ISREG(os.fstat(fd).st_mode):
+            (private,) = tmp_path.glob(".resource.lock*.tmp")
+            private.unlink()
+            private.write_bytes(b"replacement")
+            raise OSError(errno.EIO, "chmod failed")
+        real_fchmod(fd, mode)
+
+    mocker.patch("os.fchmod", side_effect=replace_record, autospec=True)
+    with pytest.raises(OSError, match="chmod failed"):
+        StrictSoftFileLock(tmp_path / "resource.lock", mode=0o644).acquire()
+
+    assert [path.read_bytes() for path in tmp_path.glob(".resource.lock*.tmp")] == [b"replacement"]
 
 
 def test_strict_soft_is_reentrant(tmp_path: Path) -> None:

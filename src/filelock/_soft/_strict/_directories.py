@@ -172,9 +172,7 @@ def ensure_protocol_directory(
             found = _owned_protocol_directory(lock_file, directory, fd, parent_fd)
             if directory.name != CLAIM_DIRECTORY_NAME:
                 _refuse_unrelated_coordination_entries(lock_file, directory, fd)
-            # An explicit mode survives the umask on the directory this call created, as it does on the lock file.
-            # A directory that was already there keeps the mode it has, and without an explicit mode the created mode
-            # stands, so an inherited ACL can narrow it and the umask keeps its say.
+            # A later acquisition must never widen an existing directory.
             _settle_opened_directory_mode(
                 lock_file,
                 directory,
