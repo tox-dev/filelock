@@ -457,9 +457,11 @@ def test_strict_soft_sentinel_removed_after_publication_backs_off(tmp_path: Path
     lock_path = tmp_path / "resource.lock"
     real_publish = publish_record
 
-    def legacy_break_lock_after_publication(public_path: str, record: bytes, mode: int) -> BaseException | None:
+    def legacy_break_lock_after_publication(
+        public_path: str, record: bytes, mode: int, *, explicit: bool = False
+    ) -> BaseException | None:
         # With timeout=0 the acquire gives up before any claim, so the sentinel is the only record published.
-        cleanup_error = real_publish(public_path, record, mode)
+        cleanup_error = real_publish(public_path, record, mode, explicit=explicit)
         Path(public_path).unlink()
         return cleanup_error
 

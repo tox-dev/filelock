@@ -54,12 +54,17 @@ def test_strict_soft_claim_flood_after_preflight(
     open_sentinel = open_or_create_sentinel
 
     def plant_after_preflight(
-        lock_file: str, path: Path, mode: int, unchanged_for: Callable[[os.stat_result], float]
+        lock_file: str,
+        path: Path,
+        mode: int,
+        unchanged_for: Callable[[os.stat_result], float],
+        *,
+        explicit: bool = False,
     ) -> int | None:
         write_foreign_claim(claims, "0" * 32)
         write_foreign_claim(claims, "1" * 32)
         (claims / last_name).write_bytes(b"broken")
-        return open_sentinel(lock_file, path, mode, unchanged_for)
+        return open_sentinel(lock_file, path, mode, unchanged_for, explicit=explicit)
 
     mocker.patch(
         "filelock._soft._strict._lock.open_or_create_sentinel", autospec=True, side_effect=plant_after_preflight
@@ -133,11 +138,16 @@ def test_strict_soft_first_scan_names_overfull_directory(initialized_lock_path: 
     open_sentinel = open_or_create_sentinel
 
     def add_probes(
-        lock_file: str, path: Path, mode: int, unchanged_for: Callable[[os.stat_result], float]
+        lock_file: str,
+        path: Path,
+        mode: int,
+        unchanged_for: Callable[[os.stat_result], float],
+        *,
+        explicit: bool = False,
     ) -> int | None:
         for index in range(3):
             (claims / f".probe-v1-{index:032x}.tmp").touch()
-        return open_sentinel(lock_file, path, mode, unchanged_for)
+        return open_sentinel(lock_file, path, mode, unchanged_for, explicit=explicit)
 
     mocker.patch.object(type(LIMITS), "entries", 6)
     mocker.patch("filelock._soft._strict._lock.open_or_create_sentinel", autospec=True, side_effect=add_probes)
