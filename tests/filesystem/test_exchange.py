@@ -68,6 +68,33 @@ def test_renameat2_uses_the_arm_eabi_number(mocker: MockerFixture, machine: str)
     assert syscall.call_args.args[0].value == 382
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="renameat2 is a Linux system call")
+@pytest.mark.parametrize(
+    ("machine", "pointer_size", "number"),
+    [
+        pytest.param("x86_64", 4, 353, id="i386-on-x86_64"),
+        pytest.param("aarch64", 4, 382, id="arm-on-aarch64"),
+        pytest.param("x86_64", 8, 316, id="x86_64"),
+        pytest.param("aarch64", 8, 276, id="aarch64"),
+    ],
+)
+def test_renameat2_number_follows_the_process(  # pragma: linux cover
+    mocker: MockerFixture, machine: str, pointer_size: int, number: int
+) -> None:
+    mocker.patch("platform.machine", autospec=True, return_value=machine)
+    ctypes = pytest.importorskip("ctypes")
+    libc = ctypes.CDLL(None, use_errno=True)
+    syscall = mocker.patch.object(libc, "syscall", autospec=True, return_value=0)
+    mocker.patch.object(ctypes, "CDLL", autospec=True, return_value=libc)
+    # Bypass the host binding cached during test collection.
+    mocker.patch.object(
+        filelock._filesystem._exchange, "_rename_call", new=filelock._filesystem._exchange._rename_call.__wrapped__
+    )
+    mocker.patch.object(ctypes, "sizeof", autospec=True, return_value=pointer_size)
+    assert exchange_names("source", "target")
+    assert syscall.call_args.args[0].value == number
+
+
 @NEEDS_STALE_RECLAIM
 def test_break_lock_file_unlinks_a_dead_holders_marker(stale_lock: Path) -> None:
     with SoftFileLock(stale_lock, timeout=1):
