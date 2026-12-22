@@ -145,7 +145,13 @@ def _renameat2(libc: ctypes.CDLL) -> Callable[[bytes, bytes, int], int] | None: 
         "ppc64le": 357,
         "s390x": 347,
     }
-    if (number := numbers.get(platform.machine())) is None:
+    machine = platform.machine()
+    pointer_size_32_bit: Final[int] = 4
+    # GraalPy reports a 32-bit sys.maxsize on 64-bit hosts.
+    if ctypes.sizeof(ctypes.c_void_p) == pointer_size_32_bit:
+        # A 32-bit process on a 64-bit kernel reads the kernel's machine name but makes 32-bit system calls.
+        machine = {"x86_64": "i686", "aarch64": "armv8l"}.get(machine, machine)
+    if (number := numbers.get(machine)) is None:
         return None  # pragma: no cover  # an architecture the CI matrix does not run
     syscall = libc.syscall
     syscall.restype = ctypes.c_long
