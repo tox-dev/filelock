@@ -28,6 +28,7 @@ from tests.capability_marks import (
     NEEDS_COLLECTED_FINALIZATION,
     NEEDS_PROMPT_FINALIZATION,
 )
+from tests.read_write_helpers import collect_async_lock
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -123,7 +124,7 @@ def test_async_read_write_lock_dropped_after_its_acquiring_task_finished_release
     asyncio.run(getattr(lock, f"acquire_{mode}")())
 
     del lock
-    gc.collect()
+    collect_async_lock()
 
     with closing(ReadWriteLock(tmp_path / "a", is_singleton=False)) as peer:
         assert peer.acquire_write(timeout=10).lock is peer

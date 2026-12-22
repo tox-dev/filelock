@@ -713,8 +713,8 @@ If peers keep winning generation updates until this holder reaches ``stale_thres
 :class:`SoftFileLockProtocolError <filelock.SoftFileLockProtocolError>`, unless a peer has evicted it as stale. Its
 holder record is removed, but the generation log may still name it; a later contender waits for stale-holder eviction.
 
-Keep a reference to the lock for as long as you hold it. The heartbeat holds the lock only weakly, so a lock dropped
-while held is released when it is garbage collected, as every other lock is.
+Keep a reference to the lock for as long as you hold it. If you drop the last reference, garbage collection releases
+the lock and stops its heartbeat.
 
 ``timeout`` and ``blocking`` set instance-wide defaults that each acquisition inherits. Passing ``None`` per call means
 "use the instance default", which is not the same as ``-1``:

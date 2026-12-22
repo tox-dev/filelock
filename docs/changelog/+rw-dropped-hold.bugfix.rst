@@ -1,4 +1,4 @@
-A :class:`~filelock.SoftReadWriteLock` dropped while held is released when it is garbage collected, as every other lock
-is. Its heartbeat thread kept the lock alive and the record fresh, so the hold lasted until the process exited and no
-peer could evict it. An :class:`~filelock.AsyncReadWriteLock` or :class:`~filelock.AsyncSoftReadWriteLock` is now also
-released when the task that acquired it has finished, such as with ``asyncio.run(lock.acquire_write())``.
+Garbage collection now releases a :class:`~filelock.SoftReadWriteLock` dropped while held. Its heartbeat used to keep
+the lock alive and block other writers until the process exited. Tracking the acquiring task no longer keeps a dropped
+:class:`~filelock.AsyncReadWriteLock` or :class:`~filelock.AsyncSoftReadWriteLock` alive after the task finishes.
+If wrappers share a singleton backend, collection releases the lock once the last reference to that backend is gone.

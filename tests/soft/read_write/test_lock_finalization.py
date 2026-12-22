@@ -13,6 +13,7 @@ import pytest
 from filelock import AsyncSoftReadWriteLock, LeaseCompromise, SoftReadWriteLock
 from filelock._soft._read_write._participant import Participant
 from tests.capability_marks import NEEDS_COLLECTED_FINALIZATION, NEEDS_FORK, NEEDS_PROMPT_FINALIZATION
+from tests.read_write_helpers import collect_async_lock
 
 from .lock_helpers import PROCESS_DEADLINE, holders, make_lock, read_state, wait_until, writer_gets_in
 
@@ -45,9 +46,8 @@ def test_lock_dropped_while_held_is_released(
 
 
 def _heartbeat_of(lock: SoftReadWriteLock) -> Thread:
-    hold = lock._hold
-    assert hold is not None
-    return hold.heartbeat_thread
+    name = f"filelock-heartbeat-{id(lock):x}"
+    return next(thread for thread in threading.enumerate() if thread.name == name)
 
 
 @NEEDS_COLLECTED_FINALIZATION
@@ -56,7 +56,7 @@ def test_async_lock_dropped_while_held_is_released(lock_file: str) -> None:
         await AsyncSoftReadWriteLock(lock_file, is_singleton=False).acquire_write(timeout=2)
 
     asyncio.run(hold())
-    gc.collect()
+    collect_async_lock()
     wait_until(lambda: not holders(lock_file))
 
     assert writer_gets_in(lock_file)
@@ -72,7 +72,7 @@ def test_async_lock_dropped_after_its_acquiring_task_finished_is_released(
     asyncio.run(getattr(lock, f"acquire_{mode}")(timeout=2))
 
     del lock
-    gc.collect()
+    collect_async_lock()
     wait_until(lambda: not holders(lock_file))
 
     assert writer_gets_in(lock_file)

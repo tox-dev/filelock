@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import multiprocessing
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Final, Literal, TypeVar
@@ -149,6 +150,12 @@ class Interrupt(BaseException):
     ...
 
 
+def collect_async_lock() -> None:
+    # PyPy can collect the task, the async wrapper and its backend on separate passes.
+    for _ in range(3):
+        gc.collect()
+
+
 __all__ = [
     "ACQUIRE_SETTINGS",
     "ASYNC_READ_WRITE_ENTER",
@@ -156,6 +163,7 @@ __all__ = [
     "Interrupt",
     "ReadWriteEnter",
     "assert_read_write_lock_state",
+    "collect_async_lock",
     "interrupt_once",
     "writer_gets_in",
 ]
