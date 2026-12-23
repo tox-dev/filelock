@@ -4,7 +4,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, TypedDict
 
 import pytest
 
@@ -18,6 +18,12 @@ from .lock_helpers import make_lock, read_state
 if TYPE_CHECKING:
     from collections.abc import Generator
     from pathlib import Path
+
+    class IntervalOptions(TypedDict, total=False):
+        heartbeat_interval: float
+        stale_threshold: float
+        poll_interval: float
+
 
 pytestmark: Final[list[pytest.MarkDecorator]] = [
     pytest.mark.requires_hard_links,
@@ -205,6 +211,34 @@ def test_singleton_rejects_different_intervals(
             poll_interval=poll_interval,
         )
     assert (singleton.heartbeat_interval, singleton.stale_threshold, singleton.poll_interval) == (5, 20, 0.1)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        pytest.param(
+            {"heartbeat_interval": 30},
+            "created with heartbeat_interval=5.0, cannot be changed to heartbeat_interval=30.0",
+            id="single-heartbeat-above-cached-stale",
+        ),
+        pytest.param(
+            {"stale_threshold": 4},
+            "created with stale_threshold=20.0, cannot be changed to stale_threshold=4.0",
+            id="single-stale-below-cached-heartbeat",
+        ),
+        pytest.param(
+            {"poll_interval": 25},
+            "created with poll_interval=0.1, cannot be changed to poll_interval=25.0",
+            id="single-poll-above-cached-stale",
+        ),
+        pytest.param({"heartbeat_interval": 0}, "heartbeat_interval must be positive and finite", id="zero-heartbeat"),
+        pytest.param({"stale_threshold": 0}, "stale_threshold must be positive and finite", id="zero-stale"),
+        pytest.param({"poll_interval": -1}, "poll_interval must be positive and finite", id="negative-poll"),
+    ],
+)
+def test_singleton_reports_interval_errors(singleton: SoftReadWriteLock, kwargs: IntervalOptions, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        SoftReadWriteLock(singleton.lock_file, **kwargs)
 
 
 def test_singleton_reuses_matching_or_omitted_intervals(singleton: SoftReadWriteLock) -> None:

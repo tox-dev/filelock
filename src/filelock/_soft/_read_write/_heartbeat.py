@@ -54,12 +54,7 @@ def lease_clock() -> float:
 
 
 def validate_intervals(heartbeat_interval: float, stale_threshold: float | None, poll_interval: float) -> _Intervals:
-    heartbeat_interval = seconds("heartbeat_interval", heartbeat_interval)
-    if not isfinite(heartbeat_interval) or heartbeat_interval <= 0:
-        msg = f"heartbeat_interval must be positive and finite, got {heartbeat_interval}"
-        raise ValueError(msg)
-    # The heartbeat thread waits this long between refreshes, and Event.wait overflows past TIMEOUT_MAX.
-    check_timeout_max("heartbeat_interval", heartbeat_interval)
+    heartbeat_interval = validate_positive_interval("heartbeat_interval", heartbeat_interval)
     stale_threshold = heartbeat_interval * 3 if stale_threshold is None else seconds("stale_threshold", stale_threshold)
     if not isfinite(stale_threshold) or stale_threshold <= heartbeat_interval:
         msg = (
@@ -67,15 +62,23 @@ def validate_intervals(heartbeat_interval: float, stale_threshold: float | None,
             f"and be finite, got {stale_threshold}"
         )
         raise ValueError(msg)
-    if not isfinite(poll_interval := seconds("poll_interval", poll_interval)) or poll_interval <= 0:
-        msg = f"poll_interval must be positive and finite, got {poll_interval}"
-        raise ValueError(msg)
-    check_timeout_max("poll_interval", poll_interval)
+    poll_interval = validate_positive_interval("poll_interval", poll_interval)
     # A waiting writer refreshes its record once per poll, so a poll slower than the threshold reads as dead.
     if poll_interval >= stale_threshold:
         msg = f"poll_interval must be below stale_threshold ({stale_threshold}), got {poll_interval}"
         raise ValueError(msg)
     return _Intervals(heartbeat_interval, stale_threshold, poll_interval)
+
+
+def validate_positive_interval(name: str, value: float) -> float:
+    resolved = seconds(name, value)
+    if not isfinite(resolved) or resolved <= 0:
+        msg = f"{name} must be positive and finite, got {resolved}"
+        raise ValueError(msg)
+    # Only the heartbeat and poll intervals go to timed waits.
+    if name != "stale_threshold":
+        check_timeout_max(name, resolved)
+    return resolved
 
 
 class _Intervals(NamedTuple):
@@ -88,4 +91,5 @@ __all__ = [
     "HeartbeatThread",
     "lease_clock",
     "validate_intervals",
+    "validate_positive_interval",
 ]
