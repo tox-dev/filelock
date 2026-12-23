@@ -99,7 +99,8 @@ class BaseFileLock(LockAcquisition, contextlib.ContextDecorator, metaclass=FileL
         :param blocking: wait for a contended lock by default
         :param is_singleton: reuse the instance for the same path and compatible options
         :param poll_interval: default delay in seconds between attempts
-        :param lifetime: break a soft lock after this many seconds, even if its owner still runs.
+        :param lifetime: age in seconds at which a waiter may reclaim a soft lock even if its owner still runs.
+            On Windows, the waiter cannot rename the marker while the holder keeps it open.
             Native locks warn and ignore this option.
         :param context_error_policy: chain a release failure to a body failure, or group both exceptions
         :param close_error_policy: propagate or suppress descriptor close errors, or use the backend default
