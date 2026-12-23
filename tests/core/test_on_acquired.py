@@ -36,6 +36,19 @@ def _noop_on_acquired(_fd: int) -> None:
     pass
 
 
+def test_on_acquired_non_callable_rejected_at_construction(tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match="on_acquired must be callable"):
+        FileLock(str(tmp_path / "a"), on_acquired=123)  # type: ignore[arg-type]
+
+
+def test_on_acquired_coroutine_function_rejected_at_construction(tmp_path: Path) -> None:
+    async def hook(_fd: int) -> None:
+        pass
+
+    with pytest.raises(TypeError, match="on_acquired must be a regular function"):
+        FileLock(str(tmp_path / "a"), on_acquired=hook)  # type: ignore[arg-type]
+
+
 def test_on_acquired_noop_hook_allows_acquire(tmp_path: Path) -> None:
     lock = FileLock(str(tmp_path / "a"), on_acquired=_noop_on_acquired)
     lock.acquire()
