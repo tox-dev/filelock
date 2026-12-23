@@ -100,14 +100,14 @@ class _ScanLimits:
 LIMITS: Final[_ScanLimits] = _ScanLimits(claims=1024, entries=16_384, read_grace=0.5)
 
 
-def ensure_claim_directory(lock_file: str, directory: Path, mode: int) -> None:
+def ensure_claim_directory(lock_file: str, directory: Path, mode: int, *, explicit_mode: bool) -> None:
     if not (SUPPORTS.open_dir_fd and SUPPORTS.mkdir_dir_fd):  # pragma: lacks dir-fd
         try:
             pinned = pin_directories(directory.parent, acquiring=True)
         except OSError as error:
             raise SoftFileLockProtocolError(lock_file, None, f"cannot open {directory.parent}") from error
         with pinned:
-            ensure_protocol_directory(lock_file, directory, mode)
+            ensure_protocol_directory(lock_file, directory, mode, explicit_mode=explicit_mode)
     else:  # pragma: needs dir-fd
         # mkdir follows a symlink in every component but the last, so create against a descriptor of the real parent.
         try:
@@ -117,7 +117,7 @@ def ensure_claim_directory(lock_file: str, directory: Path, mode: int) -> None:
         try:
             if sys.platform != "win32":  # pragma: win32 no cover
                 _refuse_unrelated_coordination_entries(lock_file, directory.parent, coordination_fd)
-            ensure_protocol_directory(lock_file, directory, mode, coordination_fd)
+            ensure_protocol_directory(lock_file, directory, mode, coordination_fd, explicit_mode=explicit_mode)
         finally:
             with contextlib.suppress(OSError):
                 os.close(coordination_fd)
@@ -138,12 +138,21 @@ def pin_directories(*directories: Path, acquiring: bool = False) -> contextlib.E
     return stack  # pragma: win32 no cover
 
 
-def ensure_protocol_directory(lock_file: str, directory: Path, mode: int, parent_fd: int | None = None) -> None:
+def ensure_protocol_directory(
+    lock_file: str,
+    directory: Path,
+    mode: int,
+    parent_fd: int | None = None,
+    *,
+    explicit_mode: bool,
+) -> None:
+    created = False
     try:
         if parent_fd is None:
             directory.mkdir(mode)
         else:  # pragma: needs dir-fd
             os.mkdir(directory.name, mode, dir_fd=parent_fd)
+        created = True
     except FileExistsError:
         try:
             found = lstat_relative((os.fspath(directory.parent), parent_fd), directory.name)
@@ -168,6 +177,8 @@ def ensure_protocol_directory(lock_file: str, directory: Path, mode: int, parent
             found = _owned_protocol_directory(lock_file, directory, fd, parent_fd)
             if directory.name != CLAIM_DIRECTORY_NAME:
                 _refuse_unrelated_coordination_entries(lock_file, directory, fd)
+            if not (created and explicit_mode):
+                mode &= found.st_mode
             _settle_opened_directory_mode(lock_file, directory, mode, fd, found)
         finally:
             os.close(fd)
@@ -197,7 +208,7 @@ def _owned_protocol_directory(
 def _settle_opened_directory_mode(
     lock_file: str, directory: Path, mode: int, fd: int, found: os.stat_result
 ) -> None:  # pragma: win32 no cover
-    settled = found.st_mode & 0o7000 | found.st_mode & mode & 0o777 | stat.S_ISVTX
+    settled = found.st_mode & 0o7000 | mode & 0o777 | stat.S_ISVTX
     if directory.name == CLAIM_DIRECTORY_NAME:
         _refuse_unrelated_claim_entries(lock_file, directory, fd)
     if sys.platform != "win32" and found.st_uid == os.geteuid() and settled != stat.S_IMODE(found.st_mode):

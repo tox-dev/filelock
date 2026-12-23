@@ -4,10 +4,11 @@ import asyncio
 import errno
 import os
 import socket
+import sys
 import time
 from errno import EBADF, ENOSYS, EXDEV
 from pathlib import Path
-from stat import filemode
+from stat import S_IMODE, filemode
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -82,6 +83,31 @@ def test_strict_soft_lets_only_the_owner_write_its_records(  # pragma: needs fil
         os.umask(initial_umask)
 
     assert modes == ["-rw-r--r--"] * 3
+
+
+@NEEDS_FILE_MODE
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows does not apply umask")
+@pytest.mark.parametrize(
+    ("mode", "directory_mode", "record_mode"),
+    [
+        pytest.param(0o660, 0o1770, 0o640, id="group-writable"),
+        pytest.param(0o644, 0o1755, 0o644, id="readable-users"),
+    ],
+)
+def test_strict_soft_explicit_mode_overrides_umask(
+    mode: int, directory_mode: int, record_mode: int, tmp_path: Path
+) -> None:  # pragma: win32 no cover
+    lock_path = tmp_path / "resource.lock"
+    initial_umask = os.umask(0o077)
+    try:
+        with StrictSoftFileLock(lock_path, mode=mode):
+            coordination = Path(f"{lock_path}.filelock")
+            claims = coordination / "claims"
+            records = [lock_path, *claims.iterdir()]
+            assert [directory.stat().st_mode & 0o1777 for directory in (coordination, claims)] == [directory_mode] * 2
+            assert [S_IMODE(record.stat().st_mode) for record in records] == [record_mode] * 3
+    finally:
+        os.umask(initial_umask)
 
 
 def test_strict_soft_is_reentrant(tmp_path: Path) -> None:
