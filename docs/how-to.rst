@@ -100,6 +100,49 @@ Reach for real exclusion (:class:`StrictSoftFileLock <filelock.StrictSoftFileLoc
 :class:`FileLock <filelock.FileLock>`) when losing the lock costs more than repeated work: a non-idempotent migration,
 an append to a shared file, a resource that cannot be produced twice.
 
+*****************************************************
+ Check ownership inside the lock before starting work
+*****************************************************
+
+A delayed launcher can acquire the lock after another process has taken over its job. Give each attempt a unique
+generation ID. Under the same lock, check that the launcher still owns the job and claim it before submitting.
+
+Use a local filesystem on one host. Give each job a stable directory named after its unique job ID. Before starting
+any launchers, write the first generation ID to ``owner`` without a trailing newline. Use a fresh ID for each takeover.
+All launchers and recovery processes must use the same lock file.
+
+.. code-block:: python
+
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from filelock import FileLock
+
+
+    def recover(job: Path, old: str, new: str) -> None:
+        with FileLock(job / "launch.lock"):
+            owner = job / "owner"
+            if owner.read_text(encoding="utf-8") == old:
+                pending = job / "owner.tmp"
+                pending.write_text(new, encoding="utf-8")
+                pending.replace(owner)
+
+
+    def launch(job: Path, generation: str, submit: Callable[[str], None]) -> None:
+        with FileLock(job / "launch.lock"):
+            if (job / "owner").read_text(encoding="utf-8") != generation:
+                return
+            (job / "claimed").touch(exist_ok=False)
+            submit(job.name)
+
+After ``recover(job, "g1", "g2")`` changes the owner to ``g2``, a delayed ``launch(job, "g1", submit)`` returns without
+submitting. If ``g1`` claimed the job first, ``launch(job, "g2", submit)`` raises :class:`FileExistsError`. The claim
+belongs to the job and survives a change of owner.
+
+This allows at most one submission attempt. A launcher that hangs in ``submit`` holds the lock and blocks recovery. If
+it dies after creating ``claimed``, the file blocks retries even if the runner never received the job. Check with the
+runner before retrying and have it deduplicate requests by job ID. This example excludes power loss and network mounts.
+
 **********************
  Handle lock timeouts
 **********************
