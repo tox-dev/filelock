@@ -115,7 +115,9 @@ def test_heartbeat_collects_temporary_files_when_the_generation_list_is_overfull
     lock_file: str, files: OsFiles, root: str, mocker: MockerFixture
 ) -> None:
     clock = [0.0]
-    reader = make_participant(files, lock_file, "read", stale_threshold=10, clock=lambda: clock[0])
+    reader = make_participant(
+        files, lock_file, "read", stale_threshold=10, clock=lambda: clock[0], lease_clock=lambda: 0.0
+    )
     reader.publish()
     assert reader.advance()
     for module in (protocol_mod, storage_mod):
@@ -171,7 +173,9 @@ def test_sweep_removes_only_stale_files_the_lock_writes(
 ) -> None:
     # A directory renamed into place can hold files named like the lock's own.
     clock = [0.0]
-    reader = make_participant(files, lock_file, "read", stale_threshold=10, clock=lambda: clock[0])
+    reader = make_participant(
+        files, lock_file, "read", stale_threshold=10, clock=lambda: clock[0], lease_clock=lambda: 0.0
+    )
     reader.publish()
     assert reader.advance()
     (path := Path(root, entry)).write_bytes(data)
@@ -241,7 +245,7 @@ def test_a_contender_suspended_after_its_read_does_not_evict_a_live_holder(
 ) -> None:
     # A pause after the read must not age its observation.
     clock = [0.0]
-    holder = make_participant(files, lock_file, "write", stale_threshold=10, clock=lambda: clock[0])
+    holder = make_participant(files, lock_file, "write", stale_threshold=10)
     holder.publish()
     assert holder.advance()
     peer = make_participant(files, lock_file, "write", stale_threshold=10, clock=lambda: clock[0])

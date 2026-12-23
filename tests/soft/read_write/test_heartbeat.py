@@ -264,6 +264,13 @@ def test_heartbeat_reports_refresh_failures_that_outlast_the_margin(lock_file: s
         lock.close()
 
 
+def test_heartbeat_reports_eviction_at_the_stale_threshold(lock: SoftReadWriteLock, mocker: MockerFixture) -> None:
+    clock = mocker.patch("filelock._soft._read_write._lock.lease_clock", autospec=True, return_value=0.0)
+    with lock.write_lock(timeout=2):
+        clock.return_value = lock.stale_threshold
+        assert _wait_for_compromise(lock).reason == "evicted"
+
+
 @pytest.mark.skipif(not CAPABILITIES["suspend-clock"], reason="needs a clock that counts host suspension")
 def test_heartbeat_reports_refresh_failure_after_host_suspend(
     lock_file: str, mocker: MockerFixture

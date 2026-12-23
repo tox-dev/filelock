@@ -208,9 +208,10 @@ class Participant:
                 self._files.unlink(self._holder_path(self.token))
 
     def heartbeat(self) -> tuple[HeartbeatOutcome, OSError | None]:
-        # Only a failed nonce refresh counts against liveness. A failed scan says nothing about this holder.
+        # A peer may already have decided to evict the holder before this write.
+        holder = self._holder
         try:
-            if not self._refresh_nonce():
+            if not self._refresh_nonce() or self._outlived_its_lease(holder):
                 return "lost", None
         except TreeReplacedError:
             return "lost", None

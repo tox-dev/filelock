@@ -659,9 +659,9 @@ filelock cannot make that operation safe.
 
 :class:`ReadWriteLock <filelock.ReadWriteLock>` is SQLite-backed and requires a local filesystem supported by the active
 SQLite VFS. On a shared filesystem, use :class:`SoftReadWriteLock <filelock.SoftReadWriteLock>` only after verifying
-exclusive creation, no-replace hard links, unlink, and cache visibility across participating hosts. A peer evicts a
-holder whose heartbeat has stopped for ``stale_threshold``, even if the old holder later resumes; ``on_compromise``
-tells that holder.
+exclusive creation, no-replace hard links, unlink, and cache visibility across participating hosts. If a heartbeat is
+at least ``stale_threshold`` seconds past the previous renewal, ``on_compromise`` reports ``evicted`` even if no peer
+has taken the lock yet.
 
 .. code-block:: python
 
