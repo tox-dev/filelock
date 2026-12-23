@@ -162,8 +162,7 @@ class _SoftRWMeta(type):
                     else validate_positive_interval("poll_interval", poll_interval),
                 ),
             )
-            differing = [(name, existing, wanted) for name, existing, wanted in requested if existing != wanted]
-            if differing:
+            if differing := [(name, existing, wanted) for name, existing, wanted in requested if existing != wanted]:
                 was = ", ".join(f"{name}={existing}" for name, existing, _wanted in differing)
                 now = ", ".join(f"{name}={wanted}" for name, _existing, wanted in differing)
                 msg = f"Singleton lock created with {was}, cannot be changed to {now}"
