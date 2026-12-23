@@ -90,17 +90,7 @@ class SoftFileLease(MarkerSoftFileLock):
             thread-local locks, signal the acquiring thread to release its hold.
         :param kwargs: options accepted by :class:`~filelock.BaseFileLock`.
         """
-        # A float subclass may write a repr the marker parser cannot read back.
-        if not isfinite(lease_duration := seconds("lease_duration", lease_duration)) or lease_duration <= 0:
-            msg = f"lease_duration must be positive and finite, got {lease_duration!r}"
-            raise ValueError(msg)
-        heartbeat_interval = (
-            lease_duration / 3 if heartbeat_interval is None else seconds("heartbeat_interval", heartbeat_interval)
-        )
-        if not 0 < heartbeat_interval < lease_duration:
-            msg = f"heartbeat_interval must be positive and below lease_duration, got {heartbeat_interval!r}"
-            raise ValueError(msg)
-        check_timeout_max("heartbeat_interval", heartbeat_interval)
+        lease_duration, heartbeat_interval = self._resolve_lease_intervals(lease_duration, heartbeat_interval)
         super().__init__(lock_file, **kwargs)
         self._lease_duration = lease_duration
         self._heartbeat_interval = heartbeat_interval
@@ -109,6 +99,19 @@ class SoftFileLease(MarkerSoftFileLock):
         # Concurrent threads must start with the same shared claim.
         if not self.is_thread_local():
             self._context.lease_claim = LeaseClaim()
+
+    @staticmethod
+    def _resolve_lease_intervals(duration: ExtraValue, interval: ExtraValue | None) -> tuple[float, float]:
+        # A float subclass may write a repr the marker parser cannot read back.
+        if not isfinite(lease_duration := seconds("lease_duration", duration)) or lease_duration <= 0:
+            msg = f"lease_duration must be positive and finite, got {lease_duration!r}"
+            raise ValueError(msg)
+        heartbeat_interval = lease_duration / 3 if interval is None else seconds("heartbeat_interval", interval)
+        if not 0 < heartbeat_interval < lease_duration:
+            msg = f"heartbeat_interval must be positive and below lease_duration, got {heartbeat_interval!r}"
+            raise ValueError(msg)
+        check_timeout_max("heartbeat_interval", heartbeat_interval)
+        return lease_duration, heartbeat_interval
 
     @property
     def lease_duration(self) -> float:
@@ -140,16 +143,14 @@ class SoftFileLease(MarkerSoftFileLock):
     @override
     def _singleton_extra_mismatches(self, kwargs: Mapping[str, ExtraValue], /) -> dict[str, tuple[str, str]]:
         mismatches = super()._singleton_extra_mismatches(kwargs)
-        lease_duration: Final[float] = seconds("lease_duration", kwargs.get("lease_duration", _DEFAULT_LEASE_DURATION))
+        lease_duration, heartbeat_interval = self._resolve_lease_intervals(
+            kwargs.get("lease_duration", _DEFAULT_LEASE_DURATION),
+            kwargs.get("heartbeat_interval"),
+        )
         if lease_duration != self._lease_duration:
             mismatches["lease_duration"] = (str(lease_duration), str(self._lease_duration))
-        heartbeat_interval: Final[float] = (
-            self._lease_duration / 3
-            if (passed := kwargs.get("heartbeat_interval")) is None
-            else seconds("heartbeat_interval", passed)
-        )
         if heartbeat_interval != self._heartbeat_interval:
-            mismatches["heartbeat_interval"] = (str(passed), str(self._heartbeat_interval))
+            mismatches["heartbeat_interval"] = (str(heartbeat_interval), str(self._heartbeat_interval))
         if not same_callback(on_compromise := kwargs.get("on_compromise"), self._on_compromise):
             mismatches["on_compromise"] = (str(on_compromise), str(self._on_compromise))
         return mismatches

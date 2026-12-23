@@ -699,3 +699,34 @@ def test_lease_singleton_rejects_reuse_with_another_setting(
     del lease_settings[setting]
     with pytest.raises(ValueError, match=rf"\n\t{setting} \(existing lock has "):
         lease_type(str(marker), is_singleton=True, **lease_settings)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        pytest.param({"lease_duration": 0}, "lease_duration must be positive and finite", id="zero-duration"),
+        pytest.param({"lease_duration": -1}, "lease_duration must be positive and finite", id="negative-duration"),
+        pytest.param(
+            {"lease_duration": 10, "heartbeat_interval": 20},
+            "heartbeat_interval must be positive and below lease_duration",
+            id="heartbeat-above-duration",
+        ),
+    ],
+)
+@pytest.mark.parametrize("lease_type", _LEASE_TYPES)
+def test_lease_singleton_validates_intervals_on_cache_hit(
+    marker: Path, lease_type: type[SoftFileLease], kwargs: LeaseSettings, message: str
+) -> None:
+    _held = lease_type(str(marker), is_singleton=True, lease_duration=10)
+    with pytest.raises(ValueError, match=message):
+        lease_type(str(marker), is_singleton=True, **kwargs)
+
+
+@pytest.mark.parametrize("lease_type", _LEASE_TYPES)
+@pytest.mark.parametrize("duration", [pytest.param(15, id="same"), pytest.param(6, id="changed")])
+def test_lease_singleton_reports_resolved_default_heartbeat_on_mismatch(
+    marker: Path, lease_type: type[SoftFileLease], duration: float
+) -> None:
+    _held = lease_type(str(marker), is_singleton=True, lease_duration=duration, heartbeat_interval=2)
+    with pytest.raises(ValueError, match=r"heartbeat_interval \(existing lock has 2\.0 but 5\.0 was passed\)"):
+        lease_type(str(marker), is_singleton=True, lease_duration=15)
