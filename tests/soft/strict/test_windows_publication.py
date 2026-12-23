@@ -158,7 +158,8 @@ def test_strict_soft_windows_interrupted_rename_with_a_shared_reader(
     import filelock._filesystem._windows._oplocks as oplocks
     from filelock._soft._strict import _windows as strict_windows
 
-    lock = StrictSoftFileLock(initialized_lock_path, timeout=0)
+    # A zero timeout can cancel the rename during a brief oplock break, before the injected cleanup error.
+    lock = StrictSoftFileLock(initialized_lock_path)
     claims = Path(f"{initialized_lock_path}.filelock") / "claims"
     rename = strict_windows.rename_open_file
     interruption = OSError(EIO, "could not confirm rename")
