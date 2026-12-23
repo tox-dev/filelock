@@ -205,6 +205,13 @@ def resolve_on_acquired(
     if not supported:
         msg = f"on_acquired is not supported by {cls_name}: only native locks expose the lock descriptor"
         raise ValueError(msg)
+    if not callable(on_acquired):
+        msg = f"on_acquired must be callable, not {type(on_acquired).__name__}"
+        raise TypeError(msg)
+    # The hook runs synchronously during acquire, so a coroutine would never be awaited.
+    if inspect.iscoroutinefunction(on_acquired):
+        msg = "on_acquired must be a regular function, not a coroutine function"
+        raise TypeError(msg)
     return on_acquired
 
 
