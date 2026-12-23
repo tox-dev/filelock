@@ -53,35 +53,24 @@ def test_break_marker_pid(record: str, expected: int | None) -> None:
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="renameat2 is a Linux system call")
-@pytest.mark.parametrize("machine", ["armv6l", "armv7l", "armv8l"])
-def test_renameat2_uses_the_arm_eabi_number(mocker: MockerFixture, machine: str) -> None:  # pragma: linux cover
-    mocker.patch("platform.machine", autospec=True, return_value=machine)
-    ctypes = pytest.importorskip("ctypes")
-    libc = ctypes.CDLL(None, use_errno=True)
-    syscall = mocker.patch.object(libc, "syscall", autospec=True, return_value=0)
-    mocker.patch.object(ctypes, "CDLL", autospec=True, return_value=libc)
-    # Bypass the host binding cached during test collection.
-    mocker.patch.object(
-        filelock._filesystem._exchange, "_rename_call", new=filelock._filesystem._exchange._rename_call.__wrapped__
-    )
-    assert exchange_names("source", "target")
-    assert syscall.call_args.args[0].value == 382
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="renameat2 is a Linux system call")
 @pytest.mark.parametrize(
-    ("machine", "pointer_size", "number"),
+    ("machine", "pointer_size", "multiarch", "number"),
     [
-        pytest.param("x86_64", 4, 353, id="i386-on-x86_64"),
-        pytest.param("aarch64", 4, 382, id="arm-on-aarch64"),
-        pytest.param("x86_64", 8, 316, id="x86_64"),
-        pytest.param("aarch64", 8, 276, id="aarch64"),
+        pytest.param("armv6l", 4, "arm-linux-gnueabihf", 382, id="armv6l"),
+        pytest.param("armv7l", 4, "arm-linux-gnueabihf", 382, id="armv7l"),
+        pytest.param("armv8l", 4, "arm-linux-gnueabihf", 382, id="armv8l"),
+        pytest.param("x86_64", 4, "i386-linux-gnu", 353, id="i386-on-x86_64"),
+        pytest.param("x86_64", 4, "x86_64-linux-gnux32", 1_073_742_140, id="x32"),
+        pytest.param("aarch64", 4, "arm-linux-gnueabihf", 382, id="arm-on-aarch64"),
+        pytest.param("x86_64", 8, "x86_64-linux-gnu", 316, id="x86_64"),
+        pytest.param("aarch64", 8, "aarch64-linux-gnu", 276, id="aarch64"),
     ],
 )
 def test_renameat2_number_follows_the_process(  # pragma: linux cover
-    mocker: MockerFixture, machine: str, pointer_size: int, number: int
+    mocker: MockerFixture, machine: str, pointer_size: int, multiarch: str, number: int
 ) -> None:
     mocker.patch("platform.machine", autospec=True, return_value=machine)
+    mocker.patch("sysconfig.get_config_var", autospec=True, return_value=multiarch)
     ctypes = pytest.importorskip("ctypes")
     libc = ctypes.CDLL(None, use_errno=True)
     syscall = mocker.patch.object(libc, "syscall", autospec=True, return_value=0)
