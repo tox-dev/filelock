@@ -1,2 +1,3 @@
-Report the conflicting interval when a single supplied interval differs from a shared :class:`SoftReadWriteLock`
-instead of failing cross-interval validation against the cached instance's other intervals.
+When you reuse a :class:`~filelock.SoftReadWriteLock` or :class:`~filelock.AsyncSoftReadWriteLock` singleton with a
+different interval, the error now shows the original and requested values even if the new interval conflicts with
+another setting on the lock.

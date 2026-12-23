@@ -137,32 +137,20 @@ class _SoftRWMeta(type):
             ):
                 msg = f"Singleton lock created with a different on_compromise callback for {lock_file!s}"
                 raise ValueError(msg)
-            # Validate each supplied interval before comparing against the cached singleton so cross-interval checks
-            # against the cached instance's other intervals do not mask which argument conflicted.
-            requested = (
+            # Mixing new values with cached ones can hide the conflict behind an interval ordering error.
+            differing = []
+            for name, existing, value in (
                 (
                     "heartbeat_interval",
                     instance.heartbeat_interval,
-                    instance.heartbeat_interval
-                    if heartbeat_interval is DEFAULT_HEARTBEAT
-                    else validate_positive_interval("heartbeat_interval", heartbeat_interval),
+                    None if heartbeat_interval is DEFAULT_HEARTBEAT else heartbeat_interval,
                 ),
-                (
-                    "stale_threshold",
-                    instance.stale_threshold,
-                    instance.stale_threshold
-                    if stale_threshold is None
-                    else validate_positive_interval("stale_threshold", stale_threshold, check_max=False),
-                ),
-                (
-                    "poll_interval",
-                    instance.poll_interval,
-                    instance.poll_interval
-                    if poll_interval is DEFAULT_POLL
-                    else validate_positive_interval("poll_interval", poll_interval),
-                ),
-            )
-            if differing := [(name, existing, wanted) for name, existing, wanted in requested if existing != wanted]:
+                ("stale_threshold", instance.stale_threshold, stale_threshold),
+                ("poll_interval", instance.poll_interval, None if poll_interval is DEFAULT_POLL else poll_interval),
+            ):
+                if value is not None and (wanted := validate_positive_interval(name, value)) != existing:
+                    differing.append((name, existing, wanted))
+            if differing:
                 was = ", ".join(f"{name}={existing}" for name, existing, _wanted in differing)
                 now = ", ".join(f"{name}={wanted}" for name, _existing, wanted in differing)
                 msg = f"Singleton lock created with {was}, cannot be changed to {now}"
