@@ -16,6 +16,16 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
+def validate_positive_interval(name: str, value: float, *, check_max: bool = True) -> float:
+    resolved = seconds(name, value)
+    if not isfinite(resolved) or resolved <= 0:
+        msg = f"{name} must be positive and finite, got {resolved}"
+        raise ValueError(msg)
+    if check_max:
+        check_timeout_max(name, resolved)
+    return resolved
+
+
 class HeartbeatThread(threading.Thread):
     def __init__(
         self,
@@ -88,4 +98,5 @@ __all__ = [
     "HeartbeatThread",
     "lease_clock",
     "validate_intervals",
+    "validate_positive_interval",
 ]

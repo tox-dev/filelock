@@ -55,7 +55,7 @@ from filelock._core import (
 )
 
 from ._generations import GenerationLog
-from ._heartbeat import lease_clock, validate_intervals
+from ._heartbeat import lease_clock, validate_intervals, validate_positive_interval
 from ._hold import HoldLifecycle, Locks, Losses
 from ._participant import Mode, Participant
 from ._storage import OsFiles
@@ -137,21 +137,32 @@ class _SoftRWMeta(type):
             ):
                 msg = f"Singleton lock created with a different on_compromise callback for {lock_file!s}"
                 raise ValueError(msg)
-            # A cached threshold can be shorter than the default heartbeat for a new lock.
-            requested = validate_intervals(
-                instance.heartbeat_interval if heartbeat_interval is DEFAULT_HEARTBEAT else heartbeat_interval,
-                instance.stale_threshold if stale_threshold is None else stale_threshold,
-                instance.poll_interval if poll_interval is DEFAULT_POLL else poll_interval,
+            # Validate each supplied interval before comparing against the cached singleton so cross-interval checks
+            # against the cached instance's other intervals do not mask which argument conflicted.
+            requested = (
+                (
+                    "heartbeat_interval",
+                    instance.heartbeat_interval,
+                    instance.heartbeat_interval
+                    if heartbeat_interval is DEFAULT_HEARTBEAT
+                    else validate_positive_interval("heartbeat_interval", heartbeat_interval),
+                ),
+                (
+                    "stale_threshold",
+                    instance.stale_threshold,
+                    instance.stale_threshold
+                    if stale_threshold is None
+                    else validate_positive_interval("stale_threshold", stale_threshold, check_max=False),
+                ),
+                (
+                    "poll_interval",
+                    instance.poll_interval,
+                    instance.poll_interval
+                    if poll_interval is DEFAULT_POLL
+                    else validate_positive_interval("poll_interval", poll_interval),
+                ),
             )
-            differing = [
-                (name, existing, wanted)
-                for name, existing, wanted in (
-                    ("heartbeat_interval", instance.heartbeat_interval, requested.heartbeat_interval),
-                    ("stale_threshold", instance.stale_threshold, requested.stale_threshold),
-                    ("poll_interval", instance.poll_interval, requested.poll_interval),
-                )
-                if existing != wanted
-            ]
+            differing = [(name, existing, wanted) for name, existing, wanted in requested if existing != wanted]
             if differing:
                 was = ", ".join(f"{name}={existing}" for name, existing, _wanted in differing)
                 now = ", ".join(f"{name}={wanted}" for name, _existing, wanted in differing)
