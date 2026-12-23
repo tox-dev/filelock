@@ -6,6 +6,7 @@ import subprocess  # ruff:ignore[suspicious-subprocess-import]  # interpreter ex
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from itertools import count
 from typing import TYPE_CHECKING, Final
 
@@ -14,16 +15,20 @@ import pytest_asyncio
 
 from filelock import (
     AsyncFileLock,
+    AsyncReadWriteLock,
     AsyncSoftFileLock,
     BaseAsyncFileLock,
     BaseFileLock,
     FileLock,
+    ReadWriteLock,
     SoftFileLock,
     Timeout,
 )
 from tests.capability_marks import (
+    NEEDS_COLLECTED_FINALIZATION,
     NEEDS_PROMPT_FINALIZATION,
 )
+from tests.read_write_helpers import collect_async_lock
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -110,6 +115,19 @@ def test_async_lock_dropped_after_its_acquiring_task_finished_releases(
 
     with probe_type(str(tmp_path / "a"), blocking=False) as probe:
         assert probe.is_locked
+
+
+@NEEDS_COLLECTED_FINALIZATION
+@pytest.mark.parametrize("mode", ["read", "write"])
+def test_async_read_write_lock_dropped_after_its_acquiring_task_finished_releases(tmp_path: Path, mode: str) -> None:
+    lock = AsyncReadWriteLock(tmp_path / "a", is_singleton=False)
+    asyncio.run(getattr(lock, f"acquire_{mode}")())
+
+    del lock
+    collect_async_lock()
+
+    with closing(ReadWriteLock(tmp_path / "a", is_singleton=False)) as peer:
+        assert peer.acquire_write(timeout=10).lock is peer
 
 
 def test_async_del_schedules_release_on_a_stored_loop_in_another_thread(tmp_path: Path, mocker: MockerFixture) -> None:

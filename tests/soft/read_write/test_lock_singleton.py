@@ -236,9 +236,11 @@ def test_get_lock_returns_singleton(lock_file: str) -> None:
         first.close()
 
 
-def test_leaked_acquired_singleton_is_closed_on_teardown(lock_file: str) -> None:
-    # The heartbeat keeps the weakly cached singleton reachable until teardown.
-    SoftReadWriteLock(lock_file, heartbeat_interval=0.5).acquire_write(timeout=2)
+def test_retained_singleton_stays_locked_until_teardown(
+    lock_file: str, clear_singletons: list[SoftReadWriteLock]
+) -> None:
+    clear_singletons.append(SoftReadWriteLock(lock_file))
+    SoftReadWriteLock(lock_file).acquire_write(timeout=2)
     assert read_state(lock_file).writer is not None
 
 
