@@ -141,15 +141,13 @@ owner = threading.Thread(target=fork_once, name="fork-owner")
 owner.start()
 if not entered.wait(timeout=5):
     sys.exit(1)
-try:
-    child_pid = os.fork()
-except RuntimeError as exception:
-    second_status = 0 if "unsafe while filelock is changing descriptor ownership" in str(exception) else 1
-else:
-    if child_pid == 0:
-        os._exit(0)
-    _, status = os.waitpid(child_pid, 0)
-    second_status = os.waitstatus_to_exitcode(status)
+child_pid = os.fork()
+if child_pid == 0:
+    with FileLock(sys.argv[1], is_singleton=False).acquire(timeout=0):
+        pass
+    os._exit(0)
+_, status = os.waitpid(child_pid, 0)
+second_status = os.waitstatus_to_exitcode(status)
 release.set()
 owner.join(timeout=5)
 if second_status != 0 or owner.is_alive() or statuses.get(timeout=1) != 0:

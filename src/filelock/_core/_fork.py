@@ -130,7 +130,8 @@ def _add_audit_hook() -> None:  # pragma: needs fork
 
         def audit_fork_safety(event: str, _args: Unused) -> None:  # pragma: no cover - audit hooks disable tracing
             if event in {"os.fork", "os.forkpty"}:
-                if thread_ident() in state.transitions or state.fork_owner_depths:
+                # Only the calling thread's own work makes its fork unsafe. The at-fork hooks handle other forks.
+                if (thread_id := thread_ident()) in state.transitions or thread_id in state.fork_owner_depths:
                     msg = f"{event} is unsafe while filelock is changing descriptor ownership"
                     raise RuntimeError(msg)
             elif event == "_posixsubprocess.fork_exec" and thread_ident() in state.transitions:
