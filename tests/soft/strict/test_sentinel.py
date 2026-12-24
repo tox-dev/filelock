@@ -116,6 +116,38 @@ def test_strict_soft_sentinel_uses_unique_private_names(tmp_path: Path, mocker: 
     ]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the path exceeds MAX_PATH")
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("k" * 206, id="longest-kept"),
+        pytest.param("k" * 207, id="shortest-digested"),
+        pytest.param("é" * 123, id="multibyte"),
+    ],
+)
+def test_strict_soft_long_name_locks_and_reclaims_its_records(  # pragma: win32 no cover
+    tmp_path: Path, mocker: MockerFixture, name: str
+) -> None:
+    lock_path = tmp_path / name
+    abandoned: list[str] = []
+
+    def crash_before_link(source: PathValue, _destination: PathValue, **_options: int | bool | None) -> None:
+        abandoned.append(os.fsdecode(source))
+        raise OSError(EIO, "publication failed")
+
+    link = mocker.patch("os.link", side_effect=crash_before_link, autospec=True)
+    with pytest.raises(OSError, match="publication failed"):
+        StrictSoftFileLock(lock_path).acquire()
+    mocker.stop(link)
+    leftover = tmp_path / Path(abandoned[0]).name
+    leftover.touch()
+    os.utime(leftover, (0, 0))
+
+    with StrictSoftFileLock(lock_path), pytest.raises(Timeout):
+        StrictSoftFileLock(lock_path).acquire(blocking=False)
+    assert (len(os.fsencode(leftover.name)) <= 255, leftover.exists()) == (True, False)
+
+
 @pytest.mark.parametrize(
     ("make_occupant", "found"),
     [

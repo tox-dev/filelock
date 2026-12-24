@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-__lazy_modules__ = ["filelock._core", "filelock._identity", "secrets"]
+__lazy_modules__ = ["filelock._core", "filelock._identity", "hashlib", "secrets"]
 
+import hashlib
 import os
 import secrets
 from dataclasses import dataclass
@@ -21,6 +22,10 @@ TOKEN_HEX_LENGTH: Final[int] = 32
 _PRIVATE_RECORD_MARKER: Final[str] = ".private-v1-"
 PRIVATE_RECORD_SUFFIX: Final[str] = ".tmp"
 _PRIVATE_RECORD_RANDOM_HEX_LENGTH: Final[int] = 32
+#: Bytes left for the public name in a 255-byte path component.
+_PRIVATE_RECORD_STEM_LIMIT: Final[int] = (
+    255 - len(f".{_PRIVATE_RECORD_MARKER}{PRIVATE_RECORD_SUFFIX}") - _PRIVATE_RECORD_RANDOM_HEX_LENGTH
+)
 CLAIM_PROBE_PREFIX: Final[str] = ".probe-v1-"
 
 
@@ -130,7 +135,14 @@ def claim_record(token: str) -> bytes:
 
 
 def private_record_name(public_name: str) -> str:
-    return f".{public_name}{_PRIVATE_RECORD_MARKER}{secrets.token_hex(_PRIVATE_RECORD_RANDOM_HEX_LENGTH // 2)}.tmp"
+    stem = private_record_stem(public_name)
+    return f".{stem}{_PRIVATE_RECORD_MARKER}{secrets.token_hex(_PRIVATE_RECORD_RANDOM_HEX_LENGTH // 2)}.tmp"
+
+
+def private_record_stem(public_name: str) -> str:
+    # A digest stands in for a name that leaves no room for the marker and random part.
+    encoded = os.fsencode(public_name)
+    return public_name if len(encoded) <= _PRIVATE_RECORD_STEM_LIMIT else hashlib.sha256(encoded).hexdigest()
 
 
 class RetryDoorwayError(Exception):
@@ -162,4 +174,5 @@ __all__ = [
     "parse_claim_name",
     "private_public_name",
     "private_record_name",
+    "private_record_stem",
 ]
