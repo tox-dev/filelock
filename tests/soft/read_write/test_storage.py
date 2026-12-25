@@ -244,17 +244,17 @@ def test_overwrite_rewrites_the_record_it_created(tmp_path: Path) -> None:
     assert (files.overwrite(str(record), b"a=2", identity, b"a="), record.read_bytes()) == (True, b"a=2")
 
 
+def _created(files: OsFiles, record: Path, data: bytes) -> tuple[int, int]:
+    assert files.create(str(record), data, epoch=None)
+    created = record.stat()
+    return created.st_dev, created.st_ino
+
+
 def test_overwrite_truncates_shorter_replacement(tmp_path: Path) -> None:
     files = OsFiles(str(tmp_path / "x.lock"))
     identity = _created(files, record := tmp_path / "record", b"a=123456")
 
     assert (files.overwrite(str(record), b"a=2", identity, b"a="), record.read_bytes()) == (True, b"a=2")
-
-
-def _created(files: OsFiles, record: Path, data: bytes) -> tuple[int, int]:
-    assert files.create(str(record), data, epoch=None)
-    created = record.stat()
-    return created.st_dev, created.st_ino
 
 
 @pytest.mark.parametrize("swap", [pytest.param("link", id="hard-link"), pytest.param("rename", id="rename")])
