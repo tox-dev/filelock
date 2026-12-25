@@ -441,7 +441,7 @@ def _raise_if_untrusted_directory(
 
 
 def is_epoch(data: bytes) -> bool:
-    return is_token(data.decode("ascii", "replace").removesuffix("\n"))
+    return data.endswith(b"\n") and is_token(data[:-1].decode("ascii", "replace"))
 
 
 def is_token(value: str) -> bool:
