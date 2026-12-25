@@ -421,6 +421,8 @@ def test_directory_swapped_in_around_the_epoch_read_gains_no_record(  # pragma: 
         pytest.param({f"gen/{1:020d}": b"victim"}, id="record"),
         pytest.param({"gen/HEAD": b"victim\nvictim"}, id="head"),
         pytest.param({"gen/epoch": b"12", f"gen/{1:020d}": b"victim"}, id="malformed-epoch"),
+        pytest.param({"gen/epoch": b"a" * 32, f"gen/{1:020d}": b"victim"}, id="epoch-without-trailing-newline"),
+        pytest.param({"gen/epoch": b"a" * 32, "gen/HEAD": b"victim"}, id="head-with-epoch-without-trailing-newline"),
         pytest.param(
             {"gen/epoch": f"{'a' * 32}\n{'b' * 32}\n".encode(), f"gen/{1:020d}": b"victim"},
             id="epoch-with-trailing-data",
