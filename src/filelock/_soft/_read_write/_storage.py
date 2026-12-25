@@ -353,6 +353,7 @@ class OsFiles(RecordFiles):
                 remaining = remaining[len(chunk) :]
             os.lseek(fd, 0, os.SEEK_SET)
             write_all(fd, data)
+            os.ftruncate(fd, len(data))
         finally:
             os.close(fd)
         return True
