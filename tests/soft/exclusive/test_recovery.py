@@ -3,11 +3,13 @@ from __future__ import annotations
 import os
 import sys
 from errno import ENODEV, EPERM
+from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 import pytest
 
 from filelock import MarkerSoftFileLock, SoftFileLease, SoftFileLock, Timeout
+from filelock._filesystem import break_marker_path
 from filelock._identity import host_name, process_start_token
 from filelock._soft._records import (
     _MAX_LOCK_FILE_SIZE,
@@ -23,8 +25,6 @@ from tests.pid_namespace_helpers import pin_pid_namespace
 from tests.process_helpers import call_within
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from pytest_mock import MockerFixture
 
 from tests.soft.exclusive.recovery_helpers import (
@@ -38,6 +38,9 @@ from tests.soft.exclusive.recovery_helpers import (
     recovery_name,
     unquoted_holder_timeout,
 )
+
+#: Fits the usual 255-byte limit, but not with a ``.break.<pid>.<token>`` suffix.
+_LONG_NAME: Final[str] = f"{'n' * 245}.lock"
 
 
 @pytest.mark.parametrize(
@@ -265,6 +268,36 @@ def test_stale_break_restores_a_stranded_empty_marker(  # pragma: win32 no cover
         lock_type(lock).acquire(blocking=False)
 
     assert (lock.read_bytes(), list(tmp_path.glob("test.lock.break.*"))) == (b"", [])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows can cap the whole path at 260 characters")
+@STALE_BREAKERS
+@NEEDS_STALE_RECLAIM
+def test_stale_break_takes_over_a_marker_with_a_long_name(  # pragma: win32 no cover
+    tmp_path: Path, lock_type: type[SoftFileLock], record: str
+) -> None:
+    (lock := tmp_path / _LONG_NAME).write_text(record, encoding="utf-8")
+    contender: Final[SoftFileLock] = lock_type(lock)
+    acquire_after_reclaim(contender)
+    held: Final[bool] = contender.is_locked
+    contender.release()
+
+    assert (held, list(tmp_path.iterdir())) == (True, [])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot exchange two names")
+@STALE_BREAKERS
+@NEEDS_STALE_RECLAIM
+def test_stale_break_restores_a_stranded_marker_with_a_long_name(  # pragma: win32 no cover
+    tmp_path: Path, lock_type: type[SoftFileLock], record: str
+) -> None:
+    (lock := tmp_path / _LONG_NAME).write_text(record, encoding="utf-8")
+    foreign: Final[str] = record.replace(HOST, "elsewhere")
+    Path(break_marker_path(str(lock), DEAD_PID)).write_text(foreign, encoding="utf-8")
+    with pytest.raises(Timeout):
+        lock_type(lock).acquire(blocking=False)
+
+    assert (lock.read_text(encoding="utf-8"), list(tmp_path.iterdir())) == (foreign, [lock])
 
 
 def test_timeout_names_an_owner_that_recorded_no_pid(lock_path: Path) -> None:

@@ -16,6 +16,7 @@ from filelock._filesystem import (
     break_marker_path,
     break_marker_pid,
     exchange_names,
+    recovery_stem,
     write_break_marker,
 )
 from tests.capability_marks import NEEDS_STALE_RECLAIM, NEEDS_SYMLINK, NEEDS_UNLINK_OPEN_FILE
@@ -36,6 +37,30 @@ def test_break_marker_format(tmp_path: Path) -> None:
     with name.open("xb") as marker:
         write_break_marker(marker.fileno())
     assert name.read_bytes() == f"filelock/break\n{os.getpid()}\n".encode("ascii")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        pytest.param("n" * 203, id="longest-verbatim"),
+        pytest.param("n" * 255, id="longest"),
+        pytest.param("\U0001f512" * 63, id="four-byte-characters"),
+    ],
+)
+def test_recovery_stem_leaves_room_for_the_longest_suffix(tmp_path: Path, name: str) -> None:
+    stem = Path(recovery_stem(str(tmp_path / name)))
+    longest: Final[str] = f"{stem.name}.restore.{2**31 - 1}.{'0' * 32}"
+    assert (stem.parent, len(os.fsencode(longest)) <= 255) == (tmp_path, True)
+
+
+def test_recovery_stem_keeps_a_name_that_fits(tmp_path: Path) -> None:
+    lock_file = str(tmp_path / ("n" * 203))
+    assert recovery_stem(lock_file) == lock_file
+
+
+def test_recovery_stem_tells_long_names_apart() -> None:
+    first, second = f"{'n' * 210}-1.lock", f"{'n' * 210}-2.lock"
+    assert len({recovery_stem(first), recovery_stem(first), recovery_stem(second)}) == 2
 
 
 @pytest.mark.parametrize(
