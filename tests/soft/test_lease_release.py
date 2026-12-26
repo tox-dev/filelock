@@ -14,6 +14,7 @@ from filelock import (
     LeaseCompromise,
     SoftFileLease,
 )
+from filelock._filesystem import break_marker_path
 from tests.capability_marks import (
     NEEDS_UNLINK_OPEN_FILE,
 )
@@ -148,6 +149,20 @@ def test_lease_release_does_not_report_a_provisional_break(marker: Path) -> None
 
     with lease:
         marker.rename(aside)
+        marker.write_text("peer", encoding="utf-8")
+
+    assert lease.compromise is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows cannot rename an open marker")
+def test_lease_release_does_not_report_a_provisional_break_of_a_long_name(  # pragma: win32 no cover
+    tmp_path: Path,
+) -> None:
+    marker = tmp_path / f"{'n' * 245}.lock"
+    lease = SoftFileLease(marker, lease_duration=30, heartbeat_interval=29)
+
+    with lease:
+        marker.rename(break_marker_path(str(marker), os.getpid()))
         marker.write_text("peer", encoding="utf-8")
 
     assert lease.compromise is None

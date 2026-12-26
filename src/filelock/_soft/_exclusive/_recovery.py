@@ -23,6 +23,7 @@ from filelock._filesystem import (
     exchange_supported,
     foreign_owner,
     pin_inode,
+    recovery_stem,
 )
 from filelock._identity import host_name, owner_is_stale
 from filelock._soft import (
@@ -131,8 +132,8 @@ class MarkerRecovery(MarkerPublication):
     def _stranded_candidates(
         self, breaker_pid: int
     ) -> tuple[list[tuple[str, bool]], bool] | None:  # pragma: win32 no cover
-        directory, name = os.path.split(self._lock_path)
-        prefix = f"{name}."
+        directory, stem = os.path.split(recovery_stem(self._lock_path))
+        prefix = f"{stem}."
         host: Final[str] = host_name()
         candidates: list[tuple[str, bool]] = []
         # Each dead breaker or recoverer strands one name. Probing every planted name would stall each poll.
@@ -164,7 +165,9 @@ class MarkerRecovery(MarkerPublication):
         self, path: str, breaker_pid: int, marker: os.stat_result, *, adopt: bool
     ) -> bool:  # pragma: win32 no cover
         # Registration must precede the rename so another local thread cannot adopt a live recovery.
-        own: Final[str] = path if adopt else f"{self._lock_path}.restore.{os.getpid()}.{secrets.token_hex(16)}"
+        own: Final[str] = (
+            path if adopt else f"{recovery_stem(self._lock_path)}.restore.{os.getpid()}.{secrets.token_hex(16)}"
+        )
         if not _begin_claim(own):
             return True
         try:

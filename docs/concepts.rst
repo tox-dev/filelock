@@ -935,6 +935,10 @@ that name. A contender that finds the breaker's marker dead first looks in the l
 with ``<lock>.break.<pid>.``, where ``<pid>`` names the breaker. If a process with that PID runs now, the contender
 waits. A stale start token in the marker does not prove that the break name belongs to a dead process.
 
+A lock name longer than 203 bytes leaves too little room for that suffix under the usual 255-byte limit. ``<lock>`` in
+the break and restore names is then the first 40 characters of the lock name, a hyphen and a digest of the whole name,
+which every contender derives the same way.
+
 If the operating system reused the PID after the breaker died, recovery waits until the process using that PID exits.
 Once you have confirmed that no holder or breaker is active, you can call ``break_lock()`` to clear the lock sooner.
 
