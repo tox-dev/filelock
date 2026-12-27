@@ -1690,7 +1690,9 @@ descriptor. A recursive acquire does not call it again. If the callback raises, 
 re-raises.
 
 A common use is writing holder metadata into the lock file. filelock does not empty an existing lock file, so the hook
-truncates what an earlier holder wrote:
+truncates what an earlier holder wrote. On Windows the lock covers the first byte of the file, and reading that byte
+through any other handle raises :exc:`PermissionError` while the lock is held. Start the file with a filler byte and
+have readers skip it:
 
 .. code-block:: python
 
@@ -1704,13 +1706,20 @@ truncates what an earlier holder wrote:
     def write_holder(fd: int) -> None:
         os.ftruncate(fd, 0)
         os.lseek(fd, 0, os.SEEK_SET)
-        os.write(fd, json.dumps({"pid": os.getpid(), "host": socket.gethostname()}).encode())
+        holder = json.dumps({"pid": os.getpid(), "host": socket.gethostname()})
+        os.write(fd, f"\n{holder}".encode())
+
+
+    def read_holder(path: str) -> dict[str, object]:
+        with open(path, "rb") as file:
+            file.seek(1)  # Windows denies reading the locked first byte
+            return json.load(file)
 
 
     lock = FileLock("work.lock", on_acquired=write_holder, preserve_lock_file=True)
 
     with lock:
-        ...  # while held, other processes can read the holder metadata from work.lock
+        ...  # while held, other processes can call read_holder("work.lock")
 
 filelock does not ``fsync`` the descriptor's writes. Native locks only; :class:`SoftFileLock
 <filelock.SoftFileLock>` rejects the hook because it keeps its own protocol state in the marker file.

@@ -75,3 +75,16 @@ def test_windows_owner_only_mode_keeps_out_the_directory_acl(
             [Path(os.environ["SYSTEMROOT"], "System32", "icacls.exe"), lock_path], capture_output=True, check=True
         ).stdout
     assert (b"(I)" in acl) is inherits  # icacls marks inherited entries with (I) in every display language
+
+
+@WINDOWS_ONLY  # pragma: win32 cover
+def test_windows_held_lock_hides_only_the_first_byte(tmp_path: Path) -> None:
+    def write_holder(fd: int) -> None:
+        os.write(fd, b"\nholder")
+
+    lock_path = tmp_path / "a"
+    with FileLock(lock_path, on_acquired=write_holder), lock_path.open("rb") as file:
+        with pytest.raises(PermissionError):
+            file.read()
+        file.seek(1)
+        assert file.read() == b"holder"
