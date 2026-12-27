@@ -9,6 +9,7 @@ import pytest
 
 from filelock import MarkerSoftFileLock, SoftFileLease, SoftFileLock, Timeout
 from filelock._identity import host_name, process_start_token
+from filelock._soft import STRICT_SOFT_SENTINEL_RECORD
 from filelock._soft._records import (
     _MAX_LOCK_FILE_SIZE,
 )
@@ -271,6 +272,14 @@ def test_timeout_names_an_owner_that_recorded_no_pid(lock_path: Path) -> None:
     lock_path.write_bytes(b"")
     with pytest.raises(Timeout, match="held by an owner that recorded no PID"):
         SoftFileLock(lock_path).acquire(blocking=False)
+
+
+@pytest.mark.parametrize("lock_type", [SoftFileLock, MarkerSoftFileLock, SoftFileLease])
+def test_timeout_names_no_holder_for_the_strict_sentinel(lock_path: Path, lock_type: type[SoftFileLock]) -> None:
+    lock_path.write_bytes(STRICT_SOFT_SENTINEL_RECORD.encode())
+    with pytest.raises(Timeout) as caught:
+        lock_type(lock_path).acquire(blocking=False)
+    assert str(caught.value) == f"The file lock '{lock_path}' could not be acquired."
 
 
 @pytest.mark.parametrize(
