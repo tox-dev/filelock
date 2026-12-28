@@ -276,9 +276,10 @@ def test_writer_reserves_slot_during_reader_churn_in_multithreaded_process(lock_
     ready = threading.Event()
 
     def reader_loop() -> None:
-        with closing(ReadWriteLock(lock_file, is_singleton=False)) as r1, closing(
-            ReadWriteLock(lock_file, is_singleton=False)
-        ) as r2:
+        with (
+            closing(ReadWriteLock(lock_file, is_singleton=False)) as r1,
+            closing(ReadWriteLock(lock_file, is_singleton=False)) as r2,
+        ):
             r1.acquire_read()
             ready.set()
             while not stop.is_set():
