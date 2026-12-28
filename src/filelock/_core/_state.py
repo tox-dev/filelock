@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from contextlib import ExitStack
     from types import FrameType
 
+    from filelock._native import ReleaseSignal
     from filelock._soft import LeaseClaim, StrictRelease
 
 
@@ -93,6 +94,7 @@ class FileLockContext:  # simplint: ignore[too-many-attributes]  # its fields ar
     :param in_flight: acquisition frames that may still need rollback
     :param unlock_uncertain: whether an interrupted release may have unlocked the descriptor
     :ivar soft_fallback: whether the Unix backend uses a soft marker for this path
+    :ivar release_signal: wakes waiters, or ``None`` when they poll
     """
 
     lock_file: str
@@ -102,6 +104,7 @@ class FileLockContext:  # simplint: ignore[too-many-attributes]  # its fields ar
     poll_interval: float
     lifetime: float | None = None
     soft_fallback: bool = field(default=False, init=False)
+    release_signal: ReleaseSignal | None = field(default=None, init=False, repr=False)
     lock_file_fd: int | None = None
     lock_file_fd_token: int | None = None
     lock_file_fd_identity: tuple[int, int] | None = None
@@ -351,10 +354,14 @@ class LockState(ForkResettable, ForkDescriptorOwner, ForkClassResettable, ABC):
         # Discard parent state even when a PID namespace gives the child the same numeric PID.
         self._transition_lock = RLock()
         self._creator_pid = -1
+        for state in (self._context, *(hold for hold, _ in self._thread_holds.values())):
+            if state.release_signal is not None:
+                state.release_signal.forget()
         if isinstance(self._context, ThreadLocalFileContext):
             self._thread_holds.clear()
             self._thread_pending.clear()
         self._context.soft_fallback = False
+        self._context.release_signal = None
         self._flockless_roots = frozenset()
         self._context.owner_claim_paths = ()
         self._context.claim_protection = None

@@ -25,6 +25,7 @@ from ._settings import (
     ExtraValue,
     LockInitValue,
     LockOptions,
+    WaitStrategy,
     check_blocking,
     check_mode,
     override,
@@ -34,6 +35,7 @@ from ._settings import (
     resolve_on_acquired,
     resolve_poll_interval,
     resolve_preserve_lock_file,
+    resolve_wait_strategy,
     seconds,
     timeout_behavior,
 )
@@ -73,6 +75,7 @@ class FileLockMeta(ABCMeta):
         fallback_to_soft: bool = True,
         preserve_lock_file: bool = False,
         on_acquired: Callable[[int], None] | None = None,
+        wait_strategy: WaitStrategy = "poll",
         **kwargs: ExtraValue,
     ) -> _T:
         ensure_current_process()
@@ -98,6 +101,7 @@ class FileLockMeta(ABCMeta):
                 preserve=preserve_lock_file, supported=cls._preserve_lock_file_supported, cls_name=cls.__name__
             ),
             on_acquired=resolve_on_acquired(on_acquired, supported=cls._on_acquired_supported, cls_name=cls.__name__),
+            wait_strategy=resolve_wait_strategy(wait_strategy),
         )
         # A cache hit must reject unknown subclass keywords too.
         with fork_transition():
@@ -159,6 +163,7 @@ def _check_cached_options(instance: BaseFileLock, options: LockOptions, extras: 
             "close_error_policy": (options["close_error_policy"], instance.close_error_policy),
             "fallback_to_soft": (options["fallback_to_soft"], instance.fallback_to_soft),
             "preserve_lock_file": (options["preserve_lock_file"], instance.preserve_lock_file),
+            "wait_strategy": (options["wait_strategy"], instance.wait_strategy),
         }.items()
         if requested != existing
     }

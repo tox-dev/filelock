@@ -42,6 +42,8 @@ UNSET_FILE_MODE: Final[int] = -1
 ContextErrorPolicy = Literal["chain", "group"]
 #: How to handle a descriptor close error after relinquishing ownership.
 CloseErrorPolicy = Literal["default", "raise", "suppress"]
+#: How a waiting native lock notices a release.
+WaitStrategy = Literal["poll", "semaphore", "pipe"]
 #: Retains the types of additional options forwarded to subclass constructors.
 ExtraValue = TypeVar("ExtraValue")
 LockInitValue = float | int | bool | str | None | Callable[[int], None]
@@ -63,6 +65,7 @@ class LockOptions(TypedDict, total=False):
     :ivar fallback_to_soft: permit a Unix lock to use a soft marker when flock is unavailable.
     :ivar preserve_lock_file: keep the native lock pathname after release.
     :ivar on_acquired: callback receiving the native lock's borrowed descriptor after acquisition.
+    :ivar wait_strategy: how a waiting native lock notices a release.
     """
 
     timeout: float
@@ -77,6 +80,7 @@ class LockOptions(TypedDict, total=False):
     fallback_to_soft: bool
     preserve_lock_file: bool
     on_acquired: Callable[[int], None] | None
+    wait_strategy: WaitStrategy
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -88,6 +92,7 @@ class LockSettings:
     fallback_to_soft: bool
     preserve_lock_file: bool
     on_acquired: Callable[[int], None] | None
+    wait_strategy: WaitStrategy
 
 
 def resolve_lifetime(lifetime: float | None, cls: type[LockState], *, stacklevel: int) -> float | None:
@@ -186,6 +191,13 @@ def resolve_close_error_policy(policy: str) -> CloseErrorPolicy:
         msg = f"close_error_policy must be 'default', 'raise', or 'suppress', got {policy!r}"
         raise ValueError(msg)
     return cast("CloseErrorPolicy", policy)
+
+
+def resolve_wait_strategy(strategy: str) -> WaitStrategy:
+    if strategy not in frozenset({"poll", "semaphore", "pipe"}):
+        msg = f"wait_strategy must be 'poll', 'semaphore', or 'pipe', got {strategy!r}"
+        raise ValueError(msg)
+    return cast("WaitStrategy", strategy)
 
 
 def resolve_preserve_lock_file(*, preserve: bool, supported: bool, cls_name: str) -> bool:
@@ -316,6 +328,7 @@ __all__ = [
     "LockOptions",
     "LockSettings",
     "SoftFileLockLifetimeWarning",
+    "WaitStrategy",
     "acquire_thread_lock",
     "check_blocking",
     "check_mode",
@@ -329,6 +342,7 @@ __all__ = [
     "resolve_preserve_lock_file",
     "resolve_read_write_timeout",
     "resolve_timeout",
+    "resolve_wait_strategy",
     "seconds",
     "timeout_behavior",
 ]

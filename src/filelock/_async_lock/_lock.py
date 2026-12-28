@@ -28,6 +28,7 @@ from filelock._core import (
     LockSettings,
     ThreadLocalFileContext,
     Timeout,
+    WaitStrategy,
     check_blocking,
     delegate_to_current,
     override,
@@ -71,6 +72,7 @@ class AsyncFileLockMeta(FileLockMeta):
         fallback_to_soft: bool = True,
         preserve_lock_file: bool = False,
         on_acquired: Callable[[int], None] | None = None,
+        wait_strategy: WaitStrategy = "poll",
         loop: asyncio.AbstractEventLoop | None = None,
         run_in_executor: bool = True,
         executor: futures.Executor | None = None,
@@ -94,6 +96,7 @@ class AsyncFileLockMeta(FileLockMeta):
             fallback_to_soft=fallback_to_soft,
             preserve_lock_file=preserve_lock_file,
             on_acquired=on_acquired,
+            wait_strategy=wait_strategy,
             loop=loop,
             run_in_executor=run_in_executor,
             executor=executor,
@@ -129,6 +132,7 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
         fallback_to_soft: bool = True,
         preserve_lock_file: bool = False,
         on_acquired: Callable[[int], None] | None = None,
+        wait_strategy: WaitStrategy = "poll",
         loop: asyncio.AbstractEventLoop | None = None,
         run_in_executor: bool = True,
         executor: futures.Executor | None = None,
@@ -149,6 +153,7 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
         :param fallback_to_soft: allow a Unix lock to use a soft marker when flock is unavailable
         :param preserve_lock_file: keep the native lock pathname on release
         :param on_acquired: callback that borrows the native descriptor after acquisition
+        :param wait_strategy: how this lock wakes waiting sync locks. An async waiter always polls.
         :param loop: fallback loop for finalization outside a running loop
         :param run_in_executor: run synchronous backend operations in a worker thread
         :param executor: worker pool, or the event loop's default pool when omitted
@@ -164,6 +169,7 @@ class BaseAsyncFileLock(AsyncAcquisition, metaclass=AsyncFileLockMeta):
                 fallback_to_soft=fallback_to_soft,
                 preserve_lock_file=preserve_lock_file,
                 on_acquired=on_acquired,
+                wait_strategy=wait_strategy,
             )
         )
         self._async_context = (AsyncThreadLocalFileContext if thread_local else AsyncFileLockContext)(

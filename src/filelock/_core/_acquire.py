@@ -170,7 +170,7 @@ class LockAcquisition(LockRelease):
             if wait.timeout >= 0:
                 delay = min(delay, max(wait.start_time + wait.timeout - time.perf_counter(), 0.0))
             _LOGGER.debug("Lock %s not acquired on %s, waiting %s seconds ...", lock_id, lock_filename, delay)
-            time.sleep(delay)
+            self._pause(delay)
 
     def _raise_if_inherited(self) -> None:
         ensure_current_process()
@@ -305,6 +305,9 @@ class LockAcquisition(LockRelease):
             self._poll_backoff_cap, poll_interval * 2 ** min(attempt, max_backoff_exponent)
         )  # pragma: needs hard-link
         return max(poll_interval, secrets.randbelow(int(window * 1_000_000) + 1) / 1_000_000)  # pragma: needs hard-link
+
+    def _pause(self, delay: float) -> None:  # ruff:ignore[unused-self]  # Unix locks override it
+        time.sleep(delay)
 
     def _commit_acquire(self, canonical: str) -> None:
         # An on_acquired hook can nest before the first acquire registers the hold.

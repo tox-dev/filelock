@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-__lazy_modules__ = ["pathlib", "secrets", "warnings"]
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    assert __spec__ is not None
+
+__lazy_modules__ = ["pathlib", "secrets", "warnings", f"{__spec__.parent}._release_signal"]
 
 import os
 import secrets
@@ -12,7 +17,7 @@ import warnings
 from contextlib import contextmanager, suppress
 from errno import EACCES, EAGAIN, EIO, ENOSYS, EWOULDBLOCK
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, cast
+from typing import Final, cast
 
 from filelock._core import BaseFileLock, canonical, override, resolve_lifetime
 from filelock._filesystem import (
@@ -26,9 +31,12 @@ from filelock._filesystem import (
     write_break_marker,
 )
 
+from ._release_signal import release_signal_for
+
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from filelock._core import AcquireWait
     from filelock._soft import SoftFileLock
 
 
@@ -147,12 +155,46 @@ else:  # pragma: win32 no cover
         def _pin_lock_path(self, canonical: str) -> None:
             super()._pin_lock_path(canonical)
             self._context.soft_fallback = canonical in self._flockless_roots
+            strategy = "poll" if self._context.soft_fallback else self._settings.wait_strategy
+            self._context.release_signal = release_signal_for(canonical, strategy)
+
+        @override
+        def _poll_until_acquired(self, wait: AcquireWait) -> None:
+            if (signal := self._context.release_signal) is not None:  # pragma: needs wake-pipe
+                signal.queue(wait)
+            super()._poll_until_acquired(wait)
+
+        @override
+        def _poll_delay(self, poll_interval: float, attempt: int) -> float:
+            if (signal := self._context.release_signal) is None:
+                return super()._poll_delay(poll_interval, attempt)
+            return signal.delay(poll_interval)  # pragma: needs wake-pipe
+
+        @override
+        def _pause(self, delay: float) -> None:
+            if (signal := self._context.release_signal) is None:
+                super()._pause(delay)
+            else:  # pragma: needs wake-pipe
+                signal.wait(delay)
+
+        @override
+        def _commit_release(self) -> None:
+            self._end_signal()
+            super()._commit_release()
+
+        def _end_signal(self) -> None:
+            if (signal := self._context.release_signal) is not None:  # pragma: needs wake-pipe
+                signal.end()
 
         @override
         def _acquire(self) -> None:
+            if (signal := self._context.release_signal) is not None and not signal.admits():  # pragma: needs semaphore
+                return
             if self._context.soft_fallback or self._acquire_native():
                 with self._soft_lock() as soft:
                     soft._acquire()  # ruff:ignore[private-member-access]  # shares the real lock's state
+            elif (signal := self._context.release_signal) is not None and self.is_locked:  # pragma: needs wake-pipe
+                signal.held()
 
         def _acquire_native(self) -> bool:
             created: list[int] = []
@@ -320,6 +362,8 @@ else:  # pragma: win32 no cover
                     warnings.warn("flock not supported on this filesystem, falling back to SoftFileLock", stacklevel=2)
                     self._flockless_roots |= {self._lock_path}
             self._context.soft_fallback = True
+            self._end_signal()
+            self._context.release_signal = None
 
         def _needs_soft_acquire(self, fd: int, created: list[int]) -> bool:
             self._mark_descriptor_pending(fd)
@@ -454,6 +498,8 @@ else:  # pragma: win32 no cover
                 with self._soft_lock() as soft:
                     soft._release()  # ruff:ignore[private-member-access]  # releases the soft marker
                 return
+            # An interrupt between the two leaves the lock held, and filelock retries that release.
+            self._end_signal()
             fd = cast("int", self._context.lock_file_fd)
             # A signal can raise after the kernel unlocked but before Python recorded it.
             self._context.unlock_uncertain = True

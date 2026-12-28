@@ -9,13 +9,15 @@ if TYPE_CHECKING:
 
 __spec__ = cast("ModuleSpec", __spec__)
 
-__lazy_modules__ = [f"{__spec__.parent}._descriptor", f"{__spec__.parent}._unix"]
+__lazy_modules__ = [f"{__spec__.parent}._descriptor", f"{__spec__.parent}._release_signal", f"{__spec__.parent}._unix"]
 
 from ._descriptor import lock_descriptor, unlock_descriptor
+from ._release_signal import ReleaseSignal
 from ._unix import UnixFileLock, has_fcntl
 from ._windows import WindowsFileLock
 
 __all__ = [
+    "ReleaseSignal",
     "UnixFileLock",
     "WindowsFileLock",
     "has_fcntl",
