@@ -36,6 +36,7 @@ class Operation:
     start_time: float
     cancel_check: Callable[[], bool] | None
     budget_ms: int
+    reserve_writer: bool | None = None
 
     def remaining_ms(self) -> int:
         return max(0, self.budget_ms - int((time.perf_counter() - self.start_time) * 1000))
@@ -172,7 +173,15 @@ class DatabaseTransaction:
                 if mode == "read":
                     # A deferred read transaction needs a SELECT to acquire its shared lock.
                     statements = ("BEGIN TRANSACTION", "SELECT name FROM sqlite_master LIMIT 1")
-                elif blocking and operation.cancel_check is None and not 0 <= timeout <= CANCEL_POLL_INTERVAL:
+                elif (
+                    blocking
+                    and operation.cancel_check is None
+                    and (
+                        not 0 <= timeout <= CANCEL_POLL_INTERVAL
+                        if operation.reserve_writer is None
+                        else operation.reserve_writer
+                    )
+                ):
                     # Keep the writer reservation across busy retries while the previous writer finishes.
                     self._execute_waiting(
                         connection, ("BEGIN IMMEDIATE", "PRAGMA locking_mode=EXCLUSIVE", "ROLLBACK"), operation

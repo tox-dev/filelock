@@ -10,6 +10,7 @@ import sqlite3
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Final, Literal
 from weakref import WeakValueDictionary
 
@@ -45,6 +46,16 @@ if TYPE_CHECKING:
     import pathlib
     from collections.abc import Callable, Generator
     from typing import Self
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _AcquireAttempt:
+    mode: Literal["read", "write"]
+    timeout: float
+    blocking: bool
+    holder: int | None
+    cancel_check: Callable[[], bool] | None
+    reserve_writer: bool
 
 
 class _Hold:
@@ -211,11 +222,14 @@ class ReadWriteLock(
             )
             try:
                 return self._attempt_acquire(
-                    mode,
-                    remaining if final else max_transition_wait,
-                    blocking=blocking,
-                    holder=holder,
-                    cancel_check=cancel_check,
+                    _AcquireAttempt(
+                        mode=mode,
+                        timeout=remaining if final else max_transition_wait,
+                        blocking=blocking,
+                        holder=holder,
+                        cancel_check=cancel_check,
+                        reserve_writer=not 0 <= remaining <= CANCEL_POLL_INTERVAL,
+                    ),
                 )
             except Timeout:
                 if final or (cancel_check is not None and cancel_check()):
@@ -241,42 +255,39 @@ class ReadWriteLock(
     def _clear_lock_state(self) -> None:
         self._hold = _Hold()
 
-    def _attempt_acquire(
-        self,
-        mode: Literal["read", "write"],
-        timeout: float,
-        *,
-        blocking: bool,
-        holder: int | None,
-        cancel_check: Callable[[], bool] | None,
-    ) -> AcquireReturnProxy[Self]:
+    def _attempt_acquire(self, attempt: _AcquireAttempt) -> AcquireReturnProxy[Self]:
         with fork_transition():
             self._raise_if_unusable()
             operation_pid = GETPID()
             thread_id = threading.get_ident()
-            holder = thread_id if holder is None else holder
+            holder = thread_id if attempt.holder is None else attempt.holder
             with self._internal_lock:
                 if self._holds_level():
-                    return self._validate_reentrant(mode, holder)
+                    return self._validate_reentrant(attempt.mode, holder)
                 if thread_id in self._acquisition_thread_ids:  # pragma: no cover - exercised in an audit callback
                     msg = f"Cannot acquire ReadWriteLock on {self.lock_file} while acquisition is active in this thread"
                     raise RuntimeError(msg)
                 self._acquisition_thread_ids.add(thread_id)
             try:
                 start_time = time.perf_counter()
-                self._acquire_transaction_lock(blocking=blocking, timeout=timeout, cancel_check=cancel_check)
+                self._acquire_transaction_lock(
+                    blocking=attempt.blocking,
+                    timeout=attempt.timeout,
+                    cancel_check=attempt.cancel_check,
+                )
                 try:
                     self._raise_if_unusable()
                     return self._acquire_transaction(
-                        mode,
-                        timeout,
+                        attempt.mode,
+                        attempt.timeout,
                         holder,
-                        blocking=blocking,
+                        blocking=attempt.blocking,
                         operation=Operation(
                             pid=operation_pid,
                             start_time=start_time,
-                            cancel_check=cancel_check,
-                            budget_ms=timeout_for_sqlite(timeout, blocking=blocking),
+                            cancel_check=attempt.cancel_check,
+                            budget_ms=timeout_for_sqlite(attempt.timeout, blocking=attempt.blocking),
+                            reserve_writer=attempt.reserve_writer,
                         ),
                     )
                 finally:
