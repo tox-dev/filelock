@@ -17,7 +17,7 @@ a build without ``fcntl``. The shared ``acquire`` / ``release`` / ``timeout`` in
                       AsyncAcquireSoftReadWriteReturnProxy, BaseFileLock, BaseAsyncFileLock, AsyncReadWriteLock,
                       AsyncSoftReadWriteLock, FileLockContext, ReadWriteLock, SoftReadWriteLock, StrictSoftFileLock,
                       CloseErrorPolicy, CompromiseReason, ContextErrorPolicy, OwnerMode, StrictSoftFileClaimState,
-                      AcquireWait, InFlight, LeaseClaim, LeaseHeartbeat, StrictRelease, __version__
+                      AcquireWait, InFlight, LeaseClaim, LeaseHeartbeat, StrictRelease, WaitStrategy, __version__
 
 .. autodata:: filelock.__version__
     :no-value:
@@ -43,6 +43,10 @@ a build without ``fcntl``. The shared ``acquire`` / ``release`` / ``timeout`` in
 .. autodata:: filelock.StrictSoftFileClaimState
 
     An ``"intent"`` claim is competing for the lock. A ``"held"`` claim records the winner.
+
+.. autodata:: filelock.WaitStrategy
+
+    How a waiting native lock notices a release. See :ref:`how-to:Wake a waiter when the lock is released`.
 
 .. autoclass:: filelock.BaseFileLock
     :members:

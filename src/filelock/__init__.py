@@ -31,6 +31,7 @@ from ._core import (
     SoftFileLockLifetimeWarning,
     SoftFileLockProtocolError,
     Timeout,
+    WaitStrategy,
 )
 from ._native import (
     UnixFileLock,
@@ -209,6 +210,7 @@ __all__ = [
     "StrictSoftFileLock",
     "Timeout",
     "UnixFileLock",
+    "WaitStrategy",
     "WindowsFileLock",
     "__version__",
     "asyncio",

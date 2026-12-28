@@ -29,6 +29,7 @@ from ._settings import (
     ContextErrorPolicy,
     ExtraValue,
     LockSettings,
+    WaitStrategy,
     check_blocking,
     override,
     resolve_lifetime,
@@ -90,6 +91,7 @@ class BaseFileLock(LockAcquisition, contextlib.ContextDecorator, metaclass=FileL
         fallback_to_soft: bool = True,
         preserve_lock_file: bool = False,
         on_acquired: Callable[[int], None] | None = None,
+        wait_strategy: WaitStrategy = "poll",
     ) -> None:
         """
         :param lock_file: filesystem path used to coordinate holders
@@ -107,6 +109,8 @@ class BaseFileLock(LockAcquisition, contextlib.ContextDecorator, metaclass=FileL
         :param preserve_lock_file: keep a native lock's pathname on release. This disables Unix soft fallback.
         :param on_acquired: callback receiving the borrowed native descriptor after each physical acquire.
             The callback may update the file, but must leave it locked and open. Raising rolls back acquisition.
+        :param wait_strategy: how a waiter notices a release: ``"poll"`` retries every *poll_interval*, while
+            ``"semaphore"`` wakes it on Linux and ``"pipe"`` on Linux and macOS. Both poll elsewhere.
         :raises TypeError: invalid option type
         :raises ValueError: invalid timeout, interval, permissions or combination of options
         """
@@ -119,6 +123,7 @@ class BaseFileLock(LockAcquisition, contextlib.ContextDecorator, metaclass=FileL
                 fallback_to_soft=fallback_to_soft,
                 preserve_lock_file=preserve_lock_file,
                 on_acquired=on_acquired,
+                wait_strategy=wait_strategy,
             )
         )
 
@@ -294,6 +299,18 @@ class BaseFileLock(LockAcquisition, contextlib.ContextDecorator, metaclass=FileL
 
         """
         return self._settings.on_acquired
+
+    @property
+    def wait_strategy(self) -> WaitStrategy:
+        """
+        How a waiter notices that the lock is free.
+
+        Only :class:`UnixFileLock` acts on ``"semaphore"`` (Linux) and ``"pipe"`` (Linux and macOS). Other locks poll.
+
+        .. versionadded:: 4.8.0
+
+        """
+        return self._settings.wait_strategy
 
     @property
     def timeout(self) -> float:

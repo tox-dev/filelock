@@ -128,6 +128,14 @@ XFAIL_WITHOUT_COROUTINE_CANCELLATION: Final[pytest.MarkDecorator] = pytest.mark.
 
 WINDOWS_ONLY: Final[pytest.MarkDecorator] = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 
+NEEDS_SEMAPHORE: Final[pytest.MarkDecorator] = pytest.mark.skipif(
+    not CAPABILITIES["semaphore"], reason="waiters poll without Linux semaphores"
+)
+
+NEEDS_WAKE_PIPE: Final[pytest.MarkDecorator] = pytest.mark.skipif(
+    not CAPABILITIES["wake-pipe"], reason="waiters use a pipe only on Linux and macOS"
+)
+
 __all__ = [
     "NEEDS_AUDIT_EVENTS",
     "NEEDS_CLASS_COLLECTION",
@@ -143,9 +151,11 @@ __all__ = [
     "NEEDS_PROMPT_FINALIZATION",
     "NEEDS_PROMPT_SIGNAL_DELIVERY",
     "NEEDS_REGISTER_AT_FORK",
+    "NEEDS_SEMAPHORE",
     "NEEDS_STALE_RECLAIM",
     "NEEDS_SYMLINK",
     "NEEDS_UNLINK_OPEN_FILE",
+    "NEEDS_WAKE_PIPE",
     "SKIP_ON_UNRELIABLE_PROCESS_SYNC",
     "WINDOWS_ONLY",
     "XFAIL_WITHOUT_COROUTINE_CANCELLATION",

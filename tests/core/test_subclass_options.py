@@ -8,7 +8,7 @@ from weakref import ref
 
 import pytest
 
-from filelock import BaseAsyncFileLock, BaseFileLock, CloseErrorPolicy, ContextErrorPolicy, FileLock
+from filelock import BaseAsyncFileLock, BaseFileLock, CloseErrorPolicy, ContextErrorPolicy, FileLock, WaitStrategy
 from tests.capability_marks import NEEDS_CLASS_COLLECTION
 
 if TYPE_CHECKING:
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
         pytest.param("fallback_to_soft", False, id="fallback-to-soft"),
         pytest.param("preserve_lock_file", True, id="preserve-lock-file"),
         pytest.param("on_acquired", list[int]().append, id="on-acquired"),
+        pytest.param("wait_strategy", "pipe", id="wait-strategy"),
     ],
 )
 def test_narrow_sync_subclass_rejects_non_default_option(
@@ -161,6 +162,7 @@ def _build_with_explicit_defaults(kind: Literal["sync", "async"], lock_path: str
             fallback_to_soft=True,
             preserve_lock_file=False,
             on_acquired=None,
+            wait_strategy="poll",
         )
     return _async_constructor()(
         lock_path,
@@ -176,6 +178,7 @@ def _build_with_explicit_defaults(kind: Literal["sync", "async"], lock_path: str
         fallback_to_soft=True,
         preserve_lock_file=False,
         on_acquired=None,
+        wait_strategy="poll",
         loop=None,
         run_in_executor=True,
         executor=None,
@@ -214,6 +217,7 @@ def test_sync_subclass_forwards_kwargs(tmp_path: Path) -> None:
         fallback_to_soft=False,
         preserve_lock_file=True,
         on_acquired=hook,
+        wait_strategy="pipe",
     )
 
     assert {
@@ -229,6 +233,7 @@ def test_sync_subclass_forwards_kwargs(tmp_path: Path) -> None:
         "fallback_to_soft": lock.fallback_to_soft,
         "preserve_lock_file": lock.preserve_lock_file,
         "on_acquired": lock.on_acquired,
+        "wait_strategy": lock.wait_strategy,
     } == {
         "timeout": 2,
         "mode": 0o600,
@@ -242,6 +247,7 @@ def test_sync_subclass_forwards_kwargs(tmp_path: Path) -> None:
         "fallback_to_soft": False,
         "preserve_lock_file": True,
         "on_acquired": hook,
+        "wait_strategy": "pipe",
     }
 
 
@@ -277,6 +283,7 @@ def test_async_subclass_forwards_kwargs(tmp_path: Path) -> None:
                 fallback_to_soft=False,
                 preserve_lock_file=True,
                 on_acquired=hook,
+                wait_strategy="pipe",
                 loop=loop,
                 run_in_executor=False,
                 executor=executor,
@@ -295,6 +302,7 @@ def test_async_subclass_forwards_kwargs(tmp_path: Path) -> None:
                 "fallback_to_soft": lock.fallback_to_soft,
                 "preserve_lock_file": lock.preserve_lock_file,
                 "on_acquired": lock.on_acquired,
+                "wait_strategy": lock.wait_strategy,
                 "loop": lock.loop,
                 "run_in_executor": lock.run_in_executor,
                 "executor": lock.executor,
@@ -311,6 +319,7 @@ def test_async_subclass_forwards_kwargs(tmp_path: Path) -> None:
                 "fallback_to_soft": False,
                 "preserve_lock_file": True,
                 "on_acquired": hook,
+                "wait_strategy": "pipe",
                 "loop": loop,
                 "run_in_executor": False,
                 "executor": executor,
@@ -394,6 +403,7 @@ class _FileLockOptions(TypedDict, total=False):
     fallback_to_soft: bool
     preserve_lock_file: bool
     on_acquired: Callable[[int], None] | None
+    wait_strategy: WaitStrategy
 
 
 class _AsyncFileLockOptions(_FileLockOptions, total=False):

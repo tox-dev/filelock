@@ -104,6 +104,8 @@ autosectionlabel_maxdepth: Final[int] = 2
 
 intersphinx_mapping = {"python": ("https://docs.python.org/3", None)}
 nitpicky: Final[bool] = True
+# The documented lock context stores this internal type.
+nitpick_ignore = [("py:class", "filelock._native._release_signal.ReleaseSignal")]
 # Towncrier news fragments are rST snippets folded into changelog.rst at release; they are not standalone pages.
 exclude_patterns = ["changelog/*"]
 extlinks = {

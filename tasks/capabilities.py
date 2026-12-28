@@ -370,6 +370,17 @@ _FD_VIEW: Final[str | None] = next((view for view in ("/dev/fd", "/proc/self/fd"
 _LINK_FOLLOW_SYMLINKS: Final[bool] = _honors_link_follow_symlinks()
 
 
+def _grants_a_semaphore() -> bool:
+    # A sandbox can refuse System V semaphores, and Android kills a process that asks for one.
+    if sys.platform != "linux" or hasattr(sys, "getandroidapilevel"):
+        return False
+    try:
+        libc = import_module("ctypes").CDLL(None)
+        return hasattr(libc, "semtimedop") and libc.semctl(libc.semget(0, 1, 0o600), 0, 0) == 0
+    except (ImportError, OSError, AttributeError):
+        return False
+
+
 #: Capability -> whether this runtime provides it. Tests gate their skipif on this same mapping.
 CAPABILITIES: Final[dict[str, bool]] = {
     "fork": hasattr(os, "fork") and hasattr(os, "register_at_fork"),
@@ -407,6 +418,9 @@ CAPABILITIES: Final[dict[str, bool]] = {
     "utime-nofollow": os.utime in os.supports_follow_symlinks,
     "access-nofollow": os.access in os.supports_follow_symlinks,
     "utime-fd": os.utime in os.supports_fd,
+    "semaphore": _grants_a_semaphore(),
+    # Other systems may have pipes too, but waiters there poll.
+    "wake-pipe": sys.platform in {"linux", "darwin"},
     "sqlite3": find_spec("sqlite3") is not None,
     "suspend-clock": hasattr(time, "CLOCK_MONOTONIC" if sys.platform == "darwin" else "CLOCK_BOOTTIME")
     and hasattr(time, "clock_gettime"),

@@ -203,6 +203,24 @@ Change the poll interval anytime via the property:
 
     lock.poll_interval = 0.5
 
+*****************************************
+ Wake a waiter when the lock is released
+*****************************************
+
+On Linux and macOS, a waiting :class:`~filelock.FileLock` can sleep until the holder releases the lock or dies, instead of
+polling:
+
+.. code-block:: python
+
+    lock = FileLock("work.lock", wait_strategy="pipe")
+
+``"pipe"`` keeps a named pipe next to the lock file, such as ``work.lock.wake``, while the lock is in use. It wakes every
+waiter, also in other containers and right after the holder calls ``exec``. ``"semaphore"`` works only on Linux. It wakes
+one waiter at a time, which costs less CPU when many wait.
+
+Use the same strategy in every process that shares the lock. A waiter polls when the holder uses another one, belongs to
+another account or runs on another machine. Async waiters always poll, and so does every waiter on other platforms.
+
 ************************************
  Probe a lock before blocking on it
 ************************************
