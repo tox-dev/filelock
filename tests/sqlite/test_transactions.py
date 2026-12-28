@@ -429,7 +429,7 @@ def test_double_check_wrong_mode_raises(
 def test_write_reserves_lock_when_fork_slices_wait(lock_file: str, mocker: MockerFixture) -> None:
     lock = ReadWriteLock(lock_file, is_singleton=False)
     spy = mocker.spy(lock, "_configure_and_begin")
-    mocker.patch("filelock._sqlite._lock.threading.active_count", return_value=2)
+    mocker.patch("filelock._sqlite._lock.threading.active_count", autospec=True, return_value=2)
 
     with lock.write_lock(timeout=1.0):
         pass
