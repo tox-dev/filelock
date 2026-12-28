@@ -125,11 +125,13 @@ def test_write_lock_drop_from_different_thread_needs_an_explicit_override(
 
 
 @pytest.mark.parametrize(
-    ("timeout", "expected_reserved"),
+    ("timeout", "expected_reserved", "expected_transaction"),
     [
-        pytest.param(0.5, True, id="timeout-above-poll-interval"),
-        pytest.param(-1, True, id="unbounded-timeout"),
-        pytest.param(0.05, False, id="timeout-within-poll-interval"),
+        pytest.param(
+            0.5, True, ("BEGIN EXCLUSIVE TRANSACTION", "PRAGMA locking_mode=NORMAL"), id="timeout-above-poll-interval"
+        ),
+        pytest.param(-1, True, ("BEGIN EXCLUSIVE TRANSACTION", "PRAGMA locking_mode=NORMAL"), id="unbounded-timeout"),
+        pytest.param(0.05, False, ("BEGIN EXCLUSIVE TRANSACTION",), id="timeout-within-poll-interval"),
     ],
 )
 def test_write_lock_reserves_writer_with_other_threads_alive(
@@ -138,6 +140,7 @@ def test_write_lock_reserves_writer_with_other_threads_alive(
     mocker: MockerFixture,
     timeout: float,
     expected_reserved: bool,
+    expected_transaction: tuple[str, ...],
 ) -> None:
     # Keep a worker thread alive so POSIX fork-safety wait slicing clamps each attempt to 0.05s.
     other_thread.submit(lambda: None).result()
@@ -148,7 +151,4 @@ def test_write_lock_reserves_writer_with_other_threads_alive(
     statements = [call.args[1] for call in spy.call_args_list]
     reservation = ("BEGIN IMMEDIATE", "PRAGMA locking_mode=EXCLUSIVE", "ROLLBACK")
     assert (reservation in statements) is expected_reserved
-    if expected_reserved:
-        assert ("BEGIN EXCLUSIVE TRANSACTION", "PRAGMA locking_mode=NORMAL") in statements
-    else:
-        assert ("BEGIN EXCLUSIVE TRANSACTION",) in statements
+    assert expected_transaction in statements
