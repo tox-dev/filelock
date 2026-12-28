@@ -155,10 +155,10 @@ class DatabaseTransaction:
         self,
         connection: ForkSafeConnection,
         mode: Literal["read", "write"],
-        timeout: float,
         *,
         blocking: bool,
         operation: Operation,
+        reserve_writer: bool,
     ) -> None:
         with sqlite_transition():
             # SQLite's first statement can replay a journal beside the database it opened.
@@ -172,7 +172,7 @@ class DatabaseTransaction:
                 if mode == "read":
                     # A deferred read transaction needs a SELECT to acquire its shared lock.
                     statements = ("BEGIN TRANSACTION", "SELECT name FROM sqlite_master LIMIT 1")
-                elif blocking and operation.cancel_check is None and not 0 <= timeout <= CANCEL_POLL_INTERVAL:
+                elif blocking and operation.cancel_check is None and reserve_writer:
                     # Keep the writer reservation across busy retries while the previous writer finishes.
                     self._execute_waiting(
                         connection, ("BEGIN IMMEDIATE", "PRAGMA locking_mode=EXCLUSIVE", "ROLLBACK"), operation

@@ -216,6 +216,7 @@ class ReadWriteLock(
                     blocking=blocking,
                     holder=holder,
                     cancel_check=cancel_check,
+                    reserve_writer=not 0 <= remaining <= CANCEL_POLL_INTERVAL,
                 )
             except Timeout:
                 if final or (cancel_check is not None and cancel_check()):
@@ -241,7 +242,7 @@ class ReadWriteLock(
     def _clear_lock_state(self) -> None:
         self._hold = _Hold()
 
-    def _attempt_acquire(
+    def _attempt_acquire(  # ruff:ignore[too-many-parameters]  # carries fork-sliced wait and writer reservation flag
         self,
         mode: Literal["read", "write"],
         timeout: float,
@@ -249,6 +250,7 @@ class ReadWriteLock(
         blocking: bool,
         holder: int | None,
         cancel_check: Callable[[], bool] | None,
+        reserve_writer: bool,
     ) -> AcquireReturnProxy[Self]:
         with fork_transition():
             self._raise_if_unusable()
@@ -269,7 +271,6 @@ class ReadWriteLock(
                     self._raise_if_unusable()
                     return self._acquire_transaction(
                         mode,
-                        timeout,
                         holder,
                         blocking=blocking,
                         operation=Operation(
@@ -278,6 +279,7 @@ class ReadWriteLock(
                             cancel_check=cancel_check,
                             budget_ms=timeout_for_sqlite(timeout, blocking=blocking),
                         ),
+                        reserve_writer=reserve_writer,
                     )
                 finally:
                     self._transaction_lock.release()
@@ -322,11 +324,11 @@ class ReadWriteLock(
     def _acquire_transaction(
         self,
         mode: Literal["read", "write"],
-        timeout: float,
         holder: int,
         *,
         blocking: bool,
         operation: Operation,
+        reserve_writer: bool,
     ) -> AcquireReturnProxy[Self]:
         # Another thread can take the hold while we wait for the transaction lock.
         with self._internal_lock:
@@ -336,7 +338,13 @@ class ReadWriteLock(
             self._finish_connection()
         try:
             connection = self._open_for_acquisition(operation)
-            self._configure_and_begin(connection, mode, timeout, blocking=blocking, operation=operation)
+            self._configure_and_begin(
+                connection,
+                mode,
+                blocking=blocking,
+                operation=operation,
+                reserve_writer=reserve_writer,
+            )
             self._raise_if_process_changed(operation.pid)
         except BaseException as error:
             acquisition_error: BaseException

@@ -15,6 +15,8 @@ from filelock import ReadWriteLock, Timeout
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
+    from pytest_mock import MockerFixture
+
     from filelock import AcquireReturnProxy
 
 pytestmark: Final[pytest.MarkDecorator] = pytest.mark.usefixtures("clear_sqlite_singletons")
@@ -120,3 +122,33 @@ def test_write_lock_drop_from_different_thread_needs_an_explicit_override(
         lock.acquire_write()
         other_thread.submit(drop, lock).result()
         assert writer_gets_in(lock_file)
+
+
+@pytest.mark.parametrize(
+    ("timeout", "expected_reserved"),
+    [
+        pytest.param(0.5, True, id="timeout-above-poll-interval"),
+        pytest.param(-1, True, id="unbounded-timeout"),
+        pytest.param(0.05, False, id="timeout-within-poll-interval"),
+    ],
+)
+def test_write_lock_reserves_writer_with_other_threads_alive(
+    lock_file: str,
+    other_thread: ThreadPoolExecutor,
+    mocker: MockerFixture,
+    timeout: float,
+    expected_reserved: bool,
+) -> None:
+    # Keep a worker thread alive so POSIX fork-safety wait slicing clamps each attempt to 0.05s.
+    other_thread.submit(lambda: None).result()
+    with closing(ReadWriteLock(lock_file, is_singleton=False)) as lock:
+        spy = mocker.spy(lock, "_execute_waiting")
+        with lock.write_lock(timeout=timeout):
+            pass
+    statements = [call.args[1] for call in spy.call_args_list]
+    reservation = ("BEGIN IMMEDIATE", "PRAGMA locking_mode=EXCLUSIVE", "ROLLBACK")
+    assert (reservation in statements) is expected_reserved
+    if expected_reserved:
+        assert ("BEGIN EXCLUSIVE TRANSACTION", "PRAGMA locking_mode=NORMAL") in statements
+    else:
+        assert ("BEGIN EXCLUSIVE TRANSACTION",) in statements
