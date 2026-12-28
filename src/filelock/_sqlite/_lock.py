@@ -209,16 +209,23 @@ class ReadWriteLock(
                 or not hasattr(os, "register_at_fork")
                 or threading.active_count() == 1
             )
+            needs_writer_reservation = (
+                mode == "write"
+                and blocking
+                and cancel_check is None
+                and (remaining == -1 or remaining > CANCEL_POLL_INTERVAL)
+            )
+            attempt_final = final or needs_writer_reservation
             try:
                 return self._attempt_acquire(
                     mode,
-                    remaining if final else max_transition_wait,
+                    remaining if attempt_final else max_transition_wait,
                     blocking=blocking,
                     holder=holder,
                     cancel_check=cancel_check,
                 )
             except Timeout:
-                if final or (cancel_check is not None and cancel_check()):
+                if attempt_final or (cancel_check is not None and cancel_check()):
                     raise
             if timeout != -1:  # pragma: needs register-at-fork
                 remaining = max(timeout - (time.monotonic() - start_time), 0)

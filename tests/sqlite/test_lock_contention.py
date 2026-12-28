@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import signal
+import threading
 import time
 from contextlib import closing
 from multiprocessing import Event, Process, Value, get_context
@@ -12,6 +13,7 @@ pytest.importorskip("sqlite3")
 from filelock import ReadWriteLock, Timeout
 from tests.capability_marks import (
     NEEDS_POSIX_SIGNALS,
+    NEEDS_REGISTER_AT_FORK,
     SKIP_ON_UNRELIABLE_PROCESS_SYNC,
 )
 from tests.process_helpers import cleanup_processes
@@ -265,3 +267,38 @@ def test_writer_timeout_releases_pending_lock(lock_file: str) -> None:
         with pytest.raises(RuntimeError, match="not held"):
             writer.release()
         assert_read_write_lock_state(lock_file, "read", available=True)
+
+
+@NEEDS_REGISTER_AT_FORK
+@pytest.mark.timeout(PROCESS_DEADLINE * 2)
+def test_writer_reserves_slot_during_reader_churn_in_multithreaded_process(lock_file: str) -> None:
+    stop = threading.Event()
+    ready = threading.Event()
+
+    def reader_loop() -> None:
+        with closing(ReadWriteLock(lock_file, is_singleton=False)) as r1, closing(
+            ReadWriteLock(lock_file, is_singleton=False)
+        ) as r2:
+            r1.acquire_read()
+            ready.set()
+            while not stop.is_set():
+                r2.acquire_read()
+                r1.release()
+                time.sleep(0.01)  # simplint: ignore[sleep-in-test]  # force reader churn
+                r1.acquire_read()
+                r2.release()
+                time.sleep(0.01)  # simplint: ignore[sleep-in-test]  # force reader churn
+            r1.release()
+
+    reader = threading.Thread(target=reader_loop, daemon=True)
+    reader.start()
+    assert ready.wait(timeout=PROCESS_DEADLINE)
+
+    with closing(ReadWriteLock(lock_file, is_singleton=False)) as writer:
+        try:
+            writer.acquire_write(timeout=1)  # >0.05; must reserve writer, not starve
+        finally:
+            stop.set()
+            reader.join(timeout=PROCESS_DEADLINE)
+        writer.release()
+    assert not reader.is_alive()
