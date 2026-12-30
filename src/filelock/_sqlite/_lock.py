@@ -20,6 +20,7 @@ from filelock._core import (
     ReadWriteBackend,
     Timeout,
     acquire_thread_lock,
+    check_bool,
     ensure_current_process,
     fork_transition,
     override,
@@ -369,6 +370,7 @@ class ReadWriteLock(
         :param force: release all levels, including those held by other threads
         :raises RuntimeError: the caller holds no level and *force* is false
         """
+        check_bool("force", force)
         with fork_transition():
             ensure_current_process()
             if self._inherited:  # pragma: needs fork

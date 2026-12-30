@@ -7,7 +7,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from filelock import AsyncFileLock, FileLock, SoftFileLock, StrictSoftFileLock
+from filelock import (
+    AsyncFileLock,
+    AsyncReadWriteLock,
+    AsyncSoftReadWriteLock,
+    FileLock,
+    ReadWriteLock,
+    SoftFileLock,
+    SoftReadWriteLock,
+    StrictSoftFileLock,
+)
 from filelock._core import UNSET_FILE_MODE, BaseFileLock
 
 if TYPE_CHECKING:
@@ -216,3 +225,72 @@ def test_mode_outside_permission_bits_raises(lock_type: type[BaseFileLock], mode
 def test_mode_of_wrong_type_raises(mode: str | bool, tmp_path: Path) -> None:
     with pytest.raises(TypeError, match="mode must be an int"):
         FileLock(tmp_path / "a.lock", mode=mode)  # ty: ignore[invalid-argument-type]  # the rejected type is the contract
+
+
+@pytest.mark.parametrize("lock_type", [FileLock, SoftFileLock, StrictSoftFileLock, AsyncFileLock])
+@pytest.mark.parametrize("option", ["thread_local", "is_singleton", "fallback_to_soft", "preserve_lock_file"])
+@pytest.mark.parametrize("value", [pytest.param("false", id="str"), pytest.param(0, id="int")])
+def test_bool_option_of_wrong_type_raises(
+    lock_type: type[BaseFileLock], option: str, value: str | int, tmp_path: Path
+) -> None:
+    with pytest.raises(TypeError, match=f"{option} must be a bool"):
+        lock_type(tmp_path / "a.lock", **{option: value})  # ty: ignore[invalid-argument-type]  # rejected type is the contract
+
+
+@pytest.mark.parametrize("value", [pytest.param("false", id="str"), pytest.param(0, id="int")])
+def test_run_in_executor_of_wrong_type_raises(value: str | int, tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match="run_in_executor must be a bool"):
+        AsyncFileLock(tmp_path / "a.lock", run_in_executor=value)  # ty: ignore[invalid-argument-type]  # rejected type
+
+
+@pytest.mark.parametrize("lock_type", [ReadWriteLock, SoftReadWriteLock, AsyncReadWriteLock, AsyncSoftReadWriteLock])
+@pytest.mark.parametrize("value", [pytest.param("false", id="str"), pytest.param(0, id="int")])
+def test_read_write_is_singleton_of_wrong_type_raises(lock_type: type, value: str | int, tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match="is_singleton must be a bool"):
+        lock_type(tmp_path / "a.lock", is_singleton=value)  # ty: ignore[invalid-argument-type]  # rejected type
+
+
+@pytest.mark.parametrize("lock_type", [FileLock, SoftFileLock])
+def test_release_force_of_wrong_type_raises(lock_type: type[BaseFileLock], tmp_path: Path) -> None:
+    lock = lock_type(tmp_path / "a.lock")
+    lock.acquire()
+    lock.acquire()
+    with pytest.raises(TypeError, match="force must be a bool"):
+        lock.release(force="false")  # ty: ignore[invalid-argument-type]  # the rejected type is the contract
+    assert lock.is_locked
+    lock.release(force=True)
+    assert not lock.is_locked
+
+
+@pytest.mark.asyncio
+async def test_async_release_force_of_wrong_type_raises(tmp_path: Path) -> None:
+    lock = AsyncFileLock(tmp_path / "a.lock")
+    await lock.acquire()
+    await lock.acquire()
+    with pytest.raises(TypeError, match="force must be a bool"):
+        await lock.release(force="false")  # ty: ignore[invalid-argument-type]  # the rejected type is the contract
+    assert lock.is_locked
+    await lock.release(force=True)
+    assert not lock.is_locked
+
+
+@pytest.mark.parametrize("lock_type", [ReadWriteLock, SoftReadWriteLock])
+def test_read_write_release_force_of_wrong_type_raises(lock_type: type, tmp_path: Path) -> None:
+    lock = lock_type(tmp_path / "a.lock", is_singleton=False)
+    lock.acquire_write(timeout=1)
+    lock.acquire_write(timeout=1)
+    with pytest.raises(TypeError, match="force must be a bool"):
+        lock.release(force="false")  # ty: ignore[invalid-argument-type]  # the rejected type is the contract
+    lock.release(force=True)
+
+
+@pytest.mark.parametrize("lock_type", [AsyncReadWriteLock, AsyncSoftReadWriteLock])
+@pytest.mark.asyncio
+async def test_async_read_write_release_force_of_wrong_type_raises(lock_type: type, tmp_path: Path) -> None:
+    lock = lock_type(tmp_path / "a.lock", is_singleton=False)
+    await lock.acquire_write(timeout=1)
+    await lock.acquire_write(timeout=1)
+    with pytest.raises(TypeError, match="force must be a bool"):
+        await lock.release(force="false")  # ty: ignore[invalid-argument-type]  # the rejected type is the contract
+    await lock.release(force=True)
+    await lock.close()

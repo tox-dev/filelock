@@ -43,6 +43,7 @@ from filelock._core import (
     acquire_thread_lock,
     canonical,
     check_blocking,
+    check_bool,
     ensure_current_process,
     override,
     path_key,
@@ -102,6 +103,7 @@ class _SoftRWMeta(type):
     ) -> _SoftLock:
         ensure_current_process()
         check_blocking(blocking)
+        check_bool("is_singleton", is_singleton)
         timeout = seconds("timeout", timeout)
         # Older subclasses may omit on_compromise from their constructors.
         create = partial(
@@ -423,6 +425,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         :raises SoftFileLockProtocolError: if peers keep winning generation updates until the holder's stale threshold
 
         """
+        check_bool("force", force)
         ensure_current_process()
         if self._creator_pid != os.getpid():  # pragma: forked child
             return

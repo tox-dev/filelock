@@ -26,7 +26,14 @@ from concurrent import futures
 from concurrent.futures import Future as ConcurrentFuture
 from typing import TYPE_CHECKING, Final, Generic, Literal, ParamSpec, TypeVar, cast
 
-from filelock._core import ForkResettable, ReadWriteBackend, Timeout, append_exception_context, ensure_current_process
+from filelock._core import (
+    ForkResettable,
+    ReadWriteBackend,
+    Timeout,
+    append_exception_context,
+    check_bool,
+    ensure_current_process,
+)
 from filelock._native import UnixFileLock, WindowsFileLock
 from filelock._soft import SoftFileLease, SoftFileLock, StrictSoftFileLock
 
@@ -234,6 +241,7 @@ class AsyncReadWriteBase(ForkResettable, Generic[_Backend]):
         :param force: release every level the task holds through this wrapper
         :raises RuntimeError: no level is held and *force* is false
         """  # simplint: ignore[function-docstring]  # inherited public API
+        check_bool("force", force)
         ensure_current_process()
         if self._inherited:  # pragma: needs fork
             return

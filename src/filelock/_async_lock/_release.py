@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, cast
 from filelock._core import (
     BaseFileLock,
     append_exception_context,
+    check_bool,
     fork_transition,
     grouped_errors,
     interpreter_exiting,
@@ -108,6 +109,7 @@ class AsyncRelease(BaseFileLock):
         :param force: If true, the lock counter is ignored and the lock is released in every case.
 
         """
+        check_bool("force", force)
         if self._creator_pid != os.getpid() or not self.is_locked:
             return
         async with self._async_context.transition_gate.hold(owed=self._owes_release) as cancellation:

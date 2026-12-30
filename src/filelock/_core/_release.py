@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 from ._errors import is_system_call_failure, raise_body_and_release
 from ._fork import ensure_current_process, fork_transition
 from ._registry import REGISTRY
+from ._settings import check_bool
 from ._state import FileLockContext, LockState, ThreadLocalFileContext, on_this_stack
 
 _LOGGER: Final[logging.Logger] = logging.getLogger("filelock")
@@ -54,6 +55,7 @@ class LockRelease(LockState):
         Dropping the last reference releases all threads' holds. At interpreter exit, running daemon threads
         keep their holds, and a shared lock stays held while another thread runs.
         """
+        check_bool("force", force)
         ensure_current_process()
         if (pending := self._context.strict_release) is not None and (
             pending.worker is current_thread() or on_this_stack(self._context.releasing)

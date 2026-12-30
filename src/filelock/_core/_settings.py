@@ -223,10 +223,15 @@ def resolve_read_write_timeout(timeout: float, *, blocking: bool) -> float:
     return timeout
 
 
-def check_blocking(blocking: bool) -> None:  # ruff:ignore[boolean-annotated-positional-parameter]  # validates the option's own value
-    if not isinstance(blocking, bool):
-        msg = f"blocking must be a bool, not {type(blocking).__name__}"
+def check_bool(name: str, value: bool) -> None:  # ruff:ignore[boolean-annotated-positional-parameter]  # validates the option's own value
+    # A truthy string such as "false" from a config file would otherwise invert the caller's intent.
+    if not isinstance(value, bool):
+        msg = f"{name} must be a bool, not {type(value).__name__}"
         raise TypeError(msg)
+
+
+def check_blocking(blocking: bool) -> None:  # ruff:ignore[boolean-annotated-positional-parameter]  # validates the option's own value
+    check_bool("blocking", blocking)
 
 
 def resolve_timeout(timeout: float, *, blocking: bool) -> float:
@@ -318,6 +323,7 @@ __all__ = [
     "SoftFileLockLifetimeWarning",
     "acquire_thread_lock",
     "check_blocking",
+    "check_bool",
     "check_mode",
     "check_timeout_max",
     "override",
