@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     assert __spec__ is not None
 
-__lazy_modules__ = ["contextlib", "inspect", "threading", f"{__spec__.parent}._errors", f"{__spec__.parent}._registry"]
+__lazy_modules__ = [
+    "contextlib",
+    "inspect",
+    "threading",
+    f"{__spec__.parent}._errors",
+    f"{__spec__.parent}._registry",
+    f"{__spec__.parent}._settings",
+]
 
 import contextlib
 import inspect
