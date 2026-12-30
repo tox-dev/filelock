@@ -30,6 +30,19 @@ if TYPE_CHECKING:
     from pytest_mock import MockerFixture
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="renameat2 is a Linux system call")
+@pytest.mark.parametrize("machine", ["ppc64", "ppc64le"])
+def test_renameat2_uses_the_powerpc64_number(mocker: MockerFixture, machine: str) -> None:  # pragma: linux cover
+    mocker.patch("platform.machine", autospec=True, return_value=machine)
+    libc = pytest.importorskip("ctypes").CDLL(None, use_errno=True)
+    syscall = mocker.patch.object(libc, "syscall", autospec=True, return_value=0)
+    renameat2 = filelock._filesystem._exchange._renameat2(libc)
+
+    assert renameat2 is not None
+    assert renameat2(b"source", b"target", 2) == 0
+    assert syscall.call_args.args[0].value == 357
+
+
 def test_break_marker_format(tmp_path: Path) -> None:
     name = Path(break_marker_path(str(tmp_path / "test.lock"), os.getpid()))
     assert re.fullmatch(rf"test\.lock\.break\.{os.getpid()}\.[0-9a-f]{{32}}", name.name)
