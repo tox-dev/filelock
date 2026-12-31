@@ -113,6 +113,7 @@ def test_worker_can_enter_a_peer_only_after_withdrawal(lock_path: Path, caplog: 
     logger = logging.getLogger("filelock")
     logger.addFilter(enter_peer)
     try:
+        logger.debug("Unrelated log message")
         lock.release_with_timeout(5)
         assert (seen, peer.is_locked, len(peer.claims)) == (["held", "withdrawn"], True, 2)
     finally:
