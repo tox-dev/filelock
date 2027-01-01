@@ -96,8 +96,8 @@ class ReadWriteLockMeta(type):
 
         normalized = pathlib.Path(canonical(lock_file))
         with cls._instances_lock:
-            # Another thread can drop the last reference between two cache lookups.
-            if (instance := cls._instances.get(normalized)) is None:
+            # Another thread can drop the last reference or close the lock between cache lookups.
+            if (instance := cls._instances.get(normalized)) is None or instance._closed:  # ruff:ignore[private-member-access]  # metaclass owns the cache
                 if normalized in cls._instances_under_construction:  # pragma: no cover - exercised in an audit callback
                     msg = f"Singleton lock construction is already active for {lock_file!s}"
                     raise RuntimeError(msg)

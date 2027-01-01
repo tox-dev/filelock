@@ -175,6 +175,7 @@ class _SoftRWMeta(type):
         if os.getpid() != construction_pid:  # pragma: needs fork
             msg = "Lock construction cannot continue after fork; construct a new lock in the child"
             raise RuntimeError(msg)
+        instance._singleton_key = normalized  # ruff: ignore[private-member-access]  # metaclass owns this instance
         cls._instances[normalized] = instance
         return instance
 
@@ -262,6 +263,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         self._locks = Locks(internal=threading.Lock(), transaction=threading.Lock())
         self._hold = None
         self._closed = False
+        self._singleton_key: str | None = None
 
         with _ALL_INSTANCES_LOCK:
             _ALL_INSTANCES[id(self)] = self
@@ -495,8 +497,10 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         if self._creator_pid != os.getpid():  # pragma: forked child
             return
         # An acquire already polling must observe close before publishing its hold.
-        with self._locks.internal:
+        with self._instances_lock, self._locks.internal:
             self._closed = True
+            if self._singleton_key is not None and self._instances.get(self._singleton_key) is self:
+                del self._instances[self._singleton_key]
         self.release(force=True)
 
     @override

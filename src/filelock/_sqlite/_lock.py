@@ -465,6 +465,9 @@ class ReadWriteLock(
                 return
             self._raise_if_acquiring("close")
             self._release(force=True, close=True)
+        with self._instances_lock:
+            if self._instances.get(self._canonical_path) is self:
+                del self._instances[self._canonical_path]
 
     @override
     def _release_level_of(self, thread_id: int) -> None:
