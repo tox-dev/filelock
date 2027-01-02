@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 __spec__ = cast("ModuleSpec", __spec__)
 
-__lazy_modules__ = ["pathlib", "platform", "re", "secrets", f"{__spec__.parent}._files"]
+__lazy_modules__ = ["pathlib", "platform", "re", "secrets", "sysconfig", f"{__spec__.parent}._files"]
 
 import errno
 import os
@@ -18,6 +18,7 @@ import re
 import secrets
 import stat
 import sys
+import sysconfig
 import time
 from contextlib import contextmanager, suppress
 from errno import EDQUOT, EINVAL, ENOSPC, ENOSYS, EXDEV
@@ -133,6 +134,7 @@ def _renameat2(libc: ctypes.CDLL) -> Callable[[bytes, bytes, int], int] | None: 
 
     numbers: Final[dict[str, int]] = {
         "x86_64": 316,
+        "x32": 0x40000000 + 316,
         "i386": 353,
         "i686": 353,
         "armv6l": 382,
@@ -145,7 +147,16 @@ def _renameat2(libc: ctypes.CDLL) -> Callable[[bytes, bytes, int], int] | None: 
         "ppc64le": 357,
         "s390x": 347,
     }
-    if (number := numbers.get(platform.machine())) is None:
+    machine = platform.machine()
+    pointer_size_32_bit: Final[int] = 4
+    # GraalPy reports a 32-bit sys.maxsize on 64-bit hosts.
+    if ctypes.sizeof(ctypes.c_void_p) == pointer_size_32_bit:
+        # x32 has 32-bit pointers but uses the x86-64 syscall table with __X32_SYSCALL_BIT set.
+        if machine == "x86_64":
+            machine = "x32" if (sysconfig.get_config_var("MULTIARCH") or "").endswith("x32") else "i686"
+        elif machine == "aarch64":
+            machine = "armv8l"
+    if (number := numbers.get(machine)) is None:
         return None  # pragma: no cover  # an architecture the CI matrix does not run
     syscall = libc.syscall
     syscall.restype = ctypes.c_long
