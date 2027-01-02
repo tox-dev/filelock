@@ -56,9 +56,9 @@ def head(root: str) -> Path:
 
 
 @pytest.fixture
-def clear_singletons() -> Generator[None]:
+def clear_singletons() -> Generator[list[SoftReadWriteLock]]:
     SoftReadWriteLock._instances.clear()
-    yield
+    yield []
     for lock in filter(None, (ref() for ref in list(SoftReadWriteLock._instances.valuerefs()))):
         lock.close()
     SoftReadWriteLock._instances.clear()

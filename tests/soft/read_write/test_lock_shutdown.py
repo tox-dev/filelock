@@ -75,11 +75,12 @@ else:
     assert (tmp_path / "released").read_text() == "released"
 
 
-@pytest.mark.parametrize("mode", ["read", "write", "async-read", "async-write", "async-joining"])
+@pytest.mark.parametrize("mode", ["read", "write", "async-read", "async-write", "async-joining", "async-finished"])
 def test_daemon_hold_survives_interpreter_cleanup(lock_file: str, lock: SoftReadWriteLock, mode: str) -> None:
     script = """
 import atexit
 import asyncio
+import gc
 import sys
 import threading
 
@@ -108,6 +109,11 @@ async def async_work():
             threading.Event().wait()
         SoftReadWriteLock.compromise = property(check_joinable)
         await async_lock.acquire_read()
+    elif sys.argv[2] == "async-finished":
+        await asyncio.create_task(async_lock.acquire_write())
+        gc.collect()
+        held.set()
+        await asyncio.Event().wait()
     else:
         async with getattr(async_lock, sys.argv[2].removeprefix("async-") + "_lock")():
             held.set()
