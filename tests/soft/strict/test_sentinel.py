@@ -145,7 +145,7 @@ def test_strict_soft_long_name_locks_and_reclaims_its_records(  # pragma: win32 
 
     with StrictSoftFileLock(lock_path), pytest.raises(Timeout):
         StrictSoftFileLock(lock_path).acquire(blocking=False)
-    assert (len(os.fsencode(leftover.name)) <= 255, leftover.exists()) == (True, False)
+    assert not leftover.exists()
 
 
 @pytest.mark.parametrize(

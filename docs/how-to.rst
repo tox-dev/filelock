@@ -1003,7 +1003,8 @@ for its own records and a clock probe. After publication, growth beyond 16,384 e
 Only public claims count toward the separate 1,024-claim limit.
 
 Stop all processes using this lock before cleaning up. Next to the lock file, remove its abandoned
-``.<lock-name>.private-v1-*.tmp`` sentinel records. Under ``<lock-name>.filelock/claims/``, remove abandoned
+``.<lock-name>.private-v1-*.tmp`` sentinel records; for a lock name over 206 bytes, the records carry the SHA-256 hex
+digest of the encoded name in place of ``<lock-name>``. Under ``<lock-name>.filelock/claims/``, remove abandoned
 ``.*.private-v1-*.tmp`` and ``.probe-v1-*.tmp`` records. Leave the permanent lock-file sentinel in place. For public
 ``*.claim`` records, verify the owner has stopped and use ``force_break()`` as shown above.
 
