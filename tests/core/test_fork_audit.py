@@ -92,6 +92,51 @@ def test_audit_rejects_process_creation_inside_descriptor_transition(
 
 
 @NEEDS_FORK  # pragma: needs fork
+@NEEDS_SETTRACE_SAFE_AUDIT_HOOKS  # pragma: needs settrace-safe-audit-hooks
+@FORK_WARNING
+def test_audit_rejects_fork_from_a_callback_of_the_same_fork(tmp_path: Path) -> None:
+    script = """
+import os
+import sys
+
+outcomes = []
+
+def fork_again() -> None:
+    if outcomes:
+        return
+    outcomes.append("entered")
+    try:
+        child_pid = os.fork()
+    except RuntimeError as exception:
+        outcomes.append(str(exception))
+        return
+    if child_pid == 0:
+        os._exit(0)
+    os.waitpid(child_pid, 0)
+
+os.register_at_fork(before=fork_again)
+
+from filelock import FileLock
+
+FileLock(sys.argv[1], is_singleton=False)
+child_pid = os.fork()
+if child_pid == 0:
+    os._exit(0)
+os.waitpid(child_pid, 0)
+print(outcomes[-1])
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "a.lock")],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+
+    assert result.stdout == "os.fork is unsafe while filelock is changing descriptor ownership\n", result.stderr
+
+
+@NEEDS_FORK  # pragma: needs fork
 @FORK_WARNING
 @pytest.mark.parametrize(
     "fork_mode",
