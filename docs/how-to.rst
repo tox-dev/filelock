@@ -524,7 +524,7 @@ You can pass ``timeout`` and ``blocking`` to the context managers:
         update_shared_data()
 
 ``ReadWriteLock`` is singleton by default (``is_singleton=True``). Calling ``ReadWriteLock("data.db")`` with the same
-path returns the same instance, unlike ``FileLock`` which defaults to ``is_singleton=False``.
+path returns the same instance until it is closed, unlike ``FileLock`` which defaults to ``is_singleton=False``.
 
 Use low-level methods for more control:
 
@@ -749,8 +749,9 @@ generation 1. A waiter may enter at a later generation. Reset the high-water mar
 .. warning::
 
    ``SoftReadWriteLock`` and ``ReadWriteLock`` are singletons by default. A second construction for the same path
-   raises ``ValueError`` if ``timeout`` or ``blocking`` differ. For ``SoftReadWriteLock`` and its async wrapper, any
-   ``on_compromise``, ``heartbeat_interval``, ``stale_threshold`` or ``poll_interval`` you supply must also match.
+   raises ``ValueError`` if ``timeout`` or ``blocking`` differ, unless the first lock was closed. For
+   ``SoftReadWriteLock`` and its async wrapper, any ``on_compromise``, ``heartbeat_interval``, ``stale_threshold`` or
+   ``poll_interval`` you supply must also match.
    Omit these options to reuse the first call's settings, even when they differ from the defaults.
 
 :meth:`get_lock() <filelock.SoftReadWriteLock.get_lock>` is sugar for the same singleton lookup, spelling the intent

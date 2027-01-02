@@ -113,3 +113,9 @@ def test_close_while_waiting_for_transaction_does_not_publish(lock_file: str, mo
     with pytest.raises(RuntimeError, match="has been closed"):
         victim.acquire_write(timeout=2)
     assert not Path(f"{lock_file}.rw").exists()
+
+
+def test_singleton_after_close_is_new_instance(lock_file: str) -> None:
+    closed = SoftReadWriteLock(lock_file)
+    closed.close()
+    assert SoftReadWriteLock(lock_file) is not closed

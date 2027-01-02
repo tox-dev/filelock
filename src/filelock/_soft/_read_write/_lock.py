@@ -120,7 +120,7 @@ class _SoftRWMeta(type):
 
         normalized = path_key(canonical(lock_file))
         with cls._instances_lock:
-            if (instance := cls._instances.get(normalized)) is None:
+            if (instance := cls._instances.get(normalized)) is None or instance._closed:  # ruff:ignore[private-member-access]  # metaclass owns the cache
                 return cls._create_singleton(normalized, lock_file, create)
             if (
                 timeout_behavior(instance.timeout, any_negative=False) != timeout_behavior(timeout, any_negative=False)
@@ -199,7 +199,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
     :param lock_file: lock path, resolved at construction. The protocol directory is ``<lock_file>.rw``.
     :param timeout: maximum wait in seconds, or ``-1`` to wait indefinitely
     :param blocking: if ``False``, raise :class:`~filelock.Timeout` immediately on contention
-    :param is_singleton: if ``True``, reuse existing instances for the same canonical path
+    :param is_singleton: if ``True``, reuse the open instance for the same canonical path
 
     :param heartbeat_interval: seconds between heartbeat refreshes (default 30)
     :param stale_threshold: seconds a holder record may go unchanged before eviction (default three heartbeat intervals)

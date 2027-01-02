@@ -446,3 +446,9 @@ def test_acquire_proxy_keeps_lock_type(tmp_path: Path) -> None:
             proxy = acquire()
             with proxy as held:
                 assert assert_type(proxy.lock, CustomLock) is assert_type(held, CustomLock) is lock
+
+
+def test_singleton_after_close_is_new_instance(lock_file: str) -> None:
+    closed = ReadWriteLock(lock_file)
+    closed.close()
+    assert ReadWriteLock(lock_file) is not closed

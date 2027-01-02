@@ -91,7 +91,7 @@ class ReadWriteLock(
     :param lock_file: path to the lock database
     :param timeout: default wait in seconds. ``-1`` waits up to SQLite's busy-timeout cap of about 23 days
     :param blocking: whether to wait when the lock is unavailable
-    :param is_singleton: reuse the instance for this resolved path
+    :param is_singleton: reuse the open instance for this resolved path
 
     .. versionadded:: 3.21.0
     """
