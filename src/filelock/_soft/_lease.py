@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Final, Literal
 from weakref import WeakMethod
 
 from filelock._core import LeaseSettingsMismatch, check_timeout_max, override, same_callback, seconds
-from filelock._filesystem import pin_inode, touch
+from filelock._filesystem import pin_inode, recovery_stem, touch
 from filelock._identity import owner_is_stale
 
 from ._exclusive import MarkerSoftFileLock
@@ -278,7 +278,7 @@ class SoftFileLease(MarkerSoftFileLock):
 
     def _marker_has_break_name(self, held: os.stat_result) -> bool:  # pragma: win32 no cover
         # A contender keeps the original inode under its break name until it commits or rolls back.
-        prefix = f"{pathlib.Path(self._lock_path).name}.break."
+        prefix = f"{pathlib.Path(recovery_stem(self._lock_path)).name}.break."
         with os.scandir(pathlib.Path(self._lock_path).parent) as names:
             for name in names:
                 if name.name.startswith(prefix):

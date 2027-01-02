@@ -20,6 +20,7 @@ from ._exchange import (
     exchange_back,
     exchange_names,
     exchange_supported,
+    recovery_stem,
     remove_own_file,
     write_break_marker,
 )
@@ -90,6 +91,7 @@ if sys.platform == "win32":  # pragma: win32 cover
         "pin_inode",
         "pinned",
         "raise_on_not_writable_file",
+        "recovery_stem",
         "remove_own_file",
         "rename_open_file",
         "touch",
@@ -116,6 +118,7 @@ else:  # pragma: win32 no cover
         "open_into",
         "pin_inode",
         "raise_on_not_writable_file",
+        "recovery_stem",
         "remove_own_file",
         "touch",
         "unlink_path",

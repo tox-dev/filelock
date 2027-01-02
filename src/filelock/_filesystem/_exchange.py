@@ -9,9 +9,10 @@ if TYPE_CHECKING:
 
 __spec__ = cast("ModuleSpec", __spec__)
 
-__lazy_modules__ = ["pathlib", "platform", "re", "secrets", f"{__spec__.parent}._files"]
+__lazy_modules__ = ["hashlib", "pathlib", "platform", "re", "secrets", f"{__spec__.parent}._files"]
 
 import errno
+import hashlib
 import os
 import platform
 import re
@@ -97,7 +98,18 @@ def break_lock_file(lock_file: str, mtime_before: float, ino_before: int) -> Non
 
 
 def break_marker_path(lock_file: str, pid: int) -> str:
-    return f"{lock_file}.break.{pid}.{secrets.token_hex(16)}"
+    return f"{recovery_stem(lock_file)}.break.{pid}.{secrets.token_hex(16)}"
+
+
+def recovery_stem(lock_file: str) -> str:
+    # Common filesystems cap a name at 255 bytes, and ".restore.<pid>.<token>" takes up to 52 of them.
+    stem_limit: Final[int] = 203
+    name: Final[str] = os.path.split(lock_file)[1]
+    if len(encoded := os.fsencode(name)) <= stem_limit:
+        return lock_file
+    # Every contender must derive the same stem to find a marker that a killed breaker left behind. UTF-8 needs at most
+    # four bytes per character, so the readable part and the digest stay below the limit.
+    return f"{lock_file.removesuffix(name)}{name[:40]}-{hashlib.sha256(encoded).hexdigest()[:32]}"
 
 
 def exchange_supported() -> bool:
@@ -238,6 +250,7 @@ __all__ = [
     "exchange_back",
     "exchange_names",
     "exchange_supported",
+    "recovery_stem",
     "remove_own_file",
     "unlink_path",
     "write_break_marker",
