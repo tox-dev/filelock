@@ -102,6 +102,8 @@ def publish_record(
     record: bytes,
     mode: int,
     directory_opener: Callable[[str], int] | None = None,
+    *,
+    explicit: bool,
 ) -> BaseException | None:
     directory, public_name = os.path.split(public_path)
     directory = directory or os.curdir
@@ -109,7 +111,7 @@ def publish_record(
     directory_fd = (directory_opener or open_directory)(directory) if SUPPORTS.open_dir_fd else None
     directory_ref = directory, directory_fd
     try:
-        _publish_record_in_directory(directory_ref, (private_name, public_name), mode, record)
+        _publish_record_in_directory(directory_ref, (private_name, public_name), mode, record, explicit=explicit)
     except BaseException as publication_error:  # preserve publication and directory cleanup errors
         try:
             if directory_fd is not None:  # pragma: needs dir-fd
@@ -130,6 +132,8 @@ def _publish_record_in_directory(
     names: tuple[str, str],
     mode: int,
     record: bytes,
+    *,
+    explicit: bool,
 ) -> None:
     flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | O_BINARY
     if (o_nofollow := getattr(os, "O_NOFOLLOW", None)) is not None:  # pragma: needs o-nofollow
@@ -140,6 +144,7 @@ def _publish_record_in_directory(
     try:
         private_fd = open_relative(directory_ref, names[0], flags, mode & ~(stat.S_IWGRP | stat.S_IWOTH), opened)
         private_identity = file_identity(os.fstat(private_fd))
+        _apply_record_mode(private_fd, mode, explicit=explicit)
         write_all(private_fd, record)
         _link_private_record(directory_ref, names, private_identity)
     except BaseException as publication_error:  # preserve publication and cleanup errors
@@ -170,6 +175,13 @@ def _publish_record_in_directory(
     )
     if close_error is not None or unlink_error is not None:
         _raise_record_finalization_errors(close_error, unlink_error)
+
+
+def _apply_record_mode(fd: int, mode: int, *, explicit: bool) -> None:  # pragma: win32 no cover
+    # Some filesystems deny chmod even on a newly created record.
+    if explicit and sys.platform != "win32":
+        with contextlib.suppress(PermissionError):
+            os.fchmod(fd, mode & ~(stat.S_IWGRP | stat.S_IWOTH))
 
 
 def _link_private_record(

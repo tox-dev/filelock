@@ -189,9 +189,11 @@ exclusion.
 
 The lock creates ``<path>.filelock`` and its ``claims`` directory with its ``mode``, plus search permission where the
 mode grants read, so ``mode=0o600`` gives ``0o700``. It sets the sticky bit (a directory flag that lets only a file's
-owner remove it) on both, so only the account that published a claim can remove it. On each acquisition it
-narrows a directory it owns to the mode, which covers one an earlier release created wider. Under a sticky parent such
-as ``/tmp``, acquisition raises :class:`SoftFileLockProtocolError <filelock.SoftFileLockProtocolError>` when
+owner remove it) on both, so only the account that published a claim can remove it. An explicit ``mode`` applies past
+the umask when the lock creates a directory. On each acquisition it narrows a directory it owns to the mode, which
+covers one an earlier release created wider, but never widens one. A directory created narrower, such as one an earlier
+release let the umask narrow, keeps its mode until you remove it while no process uses the lock. Under a sticky parent
+such as ``/tmp``, acquisition raises :class:`SoftFileLockProtocolError <filelock.SoftFileLockProtocolError>` when
 ``<path>.filelock`` belongs to an account that owns neither the lock nor the parent. Where the platform supports
 ``dir_fd``, the lock reaches ``claims`` through a descriptor of ``<path>.filelock`` opened without following symlinks.
 A symlink swapped in for either directory then fails the operation instead of redirecting it.
@@ -1266,12 +1268,12 @@ permissions through umask and default ACLs. In shared directories with POSIX def
 inheritance so the lock file gets the directory's default permissions rather than the creating user's umask.
 
 When you pass an explicit ``mode`` value (e.g., ``mode=0o644``), filelock creates the file with it. On Unix,
-:class:`UnixFileLock <filelock.UnixFileLock>` and :class:`SoftFileLock <filelock.SoftFileLock>` then apply it with
-``fchmod``, so the umask cannot narrow it. This overrides any default ACLs on the directory. A Unix lock file that
-already exists keeps the mode it has. A soft lock's marker never gets the group or other write bits, whatever the
-``mode`` or umask. Contenders only read and rename it, and they act on the record its owner wrote. The sentinel and
-claims of a :class:`StrictSoftFileLock <filelock.StrictSoftFileLock>` have the same write-bit restriction because their
-records also guide contenders.
+:class:`UnixFileLock <filelock.UnixFileLock>`, :class:`SoftFileLock <filelock.SoftFileLock>` and
+:class:`StrictSoftFileLock <filelock.StrictSoftFileLock>` then apply it with ``fchmod``, so the umask cannot narrow it.
+This overrides any default ACLs on the directory. A Unix lock file that already exists keeps the mode it has. A soft
+lock's marker never gets the group or other write bits, whatever the ``mode`` or umask. Contenders only read and rename
+it, and they act on the record its owner wrote. The sentinel and claims of a :class:`StrictSoftFileLock
+<filelock.StrictSoftFileLock>` have the same write-bit restriction because their records also guide contenders.
 
 On Windows, new lock files inherit their directory's access control list (ACL) by default. With a ``mode`` that
 grants no group or other access, such as ``0o600``, :class:`~filelock.WindowsFileLock` grants access only to the owner,
