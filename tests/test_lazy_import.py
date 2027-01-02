@@ -67,6 +67,10 @@ def test_lazy_import_resolves_asyncio_submodule() -> None:
     assert _run("from filelock import asyncio; print(asyncio.__name__)") == "filelock.asyncio\n"
 
 
+def test_lazy_import_star_keeps_the_stdlib_asyncio() -> None:
+    assert _run("import asyncio; from filelock import *; print(asyncio.__name__)") == "asyncio\n"
+
+
 @pytest.mark.parametrize(
     ("blocked", "missing", "attribute"),
     [

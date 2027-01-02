@@ -41,7 +41,7 @@ from ._native import (
 from ._native import has_fcntl as unix_has_fcntl
 
 if TYPE_CHECKING:
-    from filelock import asyncio
+    from filelock import asyncio as asyncio
     from filelock.asyncio import (
         AsyncAcquireReturnProxy,
         AsyncSoftFileLease,
@@ -211,7 +211,6 @@ __all__ = [
     "UnixFileLock",
     "WindowsFileLock",
     "__version__",
-    "asyncio",
     "has_fcntl",
     "lock_descriptor",
     "unlock_descriptor",
