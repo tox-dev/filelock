@@ -56,6 +56,10 @@ NEEDS_FILE_MODE: Final[pytest.MarkDecorator] = pytest.mark.skipif(
     reason="requires a filesystem that preserves POSIX mode bits",
 )
 
+NEEDS_STICKY_MKDIR: Final[pytest.MarkDecorator] = pytest.mark.skipif(
+    not CAPABILITIES["sticky-mkdir"], reason="mkdir drops the sticky bit on this platform"
+)
+
 NEEDS_FOREIGN_STICKY_TMP: Final[pytest.MarkDecorator] = pytest.mark.skipif(
     not CAPABILITIES["foreign-sticky-tmp"],
     reason="a node of another account is refused only under a sticky parent this account does not own",
@@ -144,6 +148,7 @@ __all__ = [
     "NEEDS_PROMPT_SIGNAL_DELIVERY",
     "NEEDS_REGISTER_AT_FORK",
     "NEEDS_STALE_RECLAIM",
+    "NEEDS_STICKY_MKDIR",
     "NEEDS_SYMLINK",
     "NEEDS_UNLINK_OPEN_FILE",
     "SKIP_ON_UNRELIABLE_PROCESS_SYNC",

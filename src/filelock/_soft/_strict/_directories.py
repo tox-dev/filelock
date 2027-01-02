@@ -142,11 +142,15 @@ def ensure_protocol_directory(
     lock_file: str, directory: Path, mode: int, parent_fd: int | None = None, *, explicit: bool
 ) -> None:
     created = False
+    # Where mkdir keeps the sticky bit, a peer that finds the new directory has nothing to settle, so it cannot
+    # overwrite the creator's explicit mode with the umask-narrowed one it read. Windows has no sticky bit and gives a
+    # new directory an owner-only ACL only for a mode of exactly 0o700.
+    created_mode = mode if sys.platform == "win32" else mode | stat.S_ISVTX
     try:
         if parent_fd is None:
-            directory.mkdir(mode)
+            directory.mkdir(created_mode)
         else:  # pragma: needs dir-fd
-            os.mkdir(directory.name, mode, dir_fd=parent_fd)
+            os.mkdir(directory.name, created_mode, dir_fd=parent_fd)
         created = True
     except FileExistsError:
         try:

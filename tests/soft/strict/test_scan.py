@@ -103,6 +103,8 @@ def test_strict_soft_denied_claim_still_listed_after_grace_fails_closed(tmp_path
 def test_strict_soft_directory_mode_failure_fails_closed(  # pragma: win32 no cover
     tmp_path: Path, mocker: MockerFixture
 ) -> None:
+    # A directory the lock did not create lacks the sticky bit, so it has a mode to settle.
+    (tmp_path / "resource.lock.filelock").mkdir()
     mocker.patch("os.fchmod", autospec=True, side_effect=PermissionError(EACCES, "read-only mount"))
 
     with pytest.raises(SoftFileLockProtocolError, match="cannot set the mode"):

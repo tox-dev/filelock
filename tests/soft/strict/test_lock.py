@@ -4,6 +4,7 @@ import asyncio
 import errno
 import os
 import socket
+import threading
 import time
 from errno import EACCES, EBADF, ENOSYS, EXDEV
 from pathlib import Path
@@ -25,7 +26,7 @@ from filelock import (
 from filelock._identity import host_name, process_start_token
 from filelock._soft._strict._claims import _PRIVATE_RECORD_MARKER
 from filelock._soft._strict._publication import _probe_hard_link_unsupported_errnos, open_relative
-from tests.capability_marks import NEEDS_FILE_MODE, NEEDS_FILE_PERMISSIONS
+from tests.capability_marks import NEEDS_FILE_MODE, NEEDS_FILE_PERMISSIONS, NEEDS_STICKY_MKDIR
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -137,6 +138,48 @@ def test_strict_soft_never_widens_an_existing_directory(  # pragma: needs file-m
 
 
 @NEEDS_FILE_MODE
+@NEEDS_STICKY_MKDIR
+def test_strict_soft_peer_keeps_the_creators_explicit_mode(  # pragma: needs sticky-mkdir
+    tmp_path: Path, mocker: MockerFixture
+) -> None:
+    lock_path = tmp_path / "resource.lock"
+    coordination = Path(f"{lock_path}.filelock")
+    peer = threading.Thread(target=_hold_briefly, args=(StrictSoftFileLock(lock_path, mode=0o660, timeout=10),))
+    peer_settling = threading.Event()
+    creator_settled = threading.Event()
+    real_fchmod = os.fchmod
+
+    # The peer reads the new directory before the creator widens it and writes its mode after.
+    def interleave(fd: int, mode: int) -> None:
+        if threading.current_thread() is peer:
+            peer_settling.set()
+            creator_settled.wait()
+            real_fchmod(fd, mode)
+            return
+        if not peer_settling.is_set():
+            peer.start()
+            peer_settling.wait()
+        real_fchmod(fd, mode)
+        creator_settled.set()
+
+    mocker.patch("os.fchmod", side_effect=interleave, autospec=True)
+    initial_umask = os.umask(0o077)
+    try:
+        with StrictSoftFileLock(lock_path, mode=0o660, timeout=10):
+            pass
+        peer.join()
+    finally:
+        os.umask(initial_umask)
+
+    assert S_IMODE(coordination.stat().st_mode) == 0o1770
+
+
+def _hold_briefly(lock: StrictSoftFileLock) -> None:  # pragma: needs sticky-mkdir
+    with lock:
+        pass
+
+
+@NEEDS_FILE_MODE
 def test_strict_soft_default_mode_follows_the_umask(tmp_path: Path) -> None:  # pragma: needs file-mode
     lock_path = tmp_path / "resource.lock"
     lock = StrictSoftFileLock(lock_path)
@@ -153,15 +196,15 @@ def test_strict_soft_default_mode_follows_the_umask(tmp_path: Path) -> None:  # 
 
 
 @NEEDS_FILE_MODE
-def test_strict_soft_keeps_a_record_whose_mode_cannot_be_applied(
+def test_strict_soft_keeps_a_record_whose_mode_cannot_be_applied(  # pragma: needs file-mode
     tmp_path: Path, mocker: MockerFixture
-) -> None:  # pragma: win32 no cover
+) -> None:
     real_fchmod = os.fchmod
 
     def refuse_records(fd: int, mode: int) -> None:
         if S_ISREG(os.fstat(fd).st_mode):
             raise PermissionError(EACCES, "read-only mount")
-        real_fchmod(fd, mode)
+        real_fchmod(fd, mode)  # pragma: lacks sticky-mkdir
 
     mocker.patch("os.fchmod", side_effect=refuse_records, autospec=True)
     lock = StrictSoftFileLock(tmp_path / "resource.lock", mode=0o644)
@@ -182,7 +225,7 @@ def test_strict_soft_preserves_a_replacement_when_chmod_fails(  # pragma: needs 
             private.unlink()
             private.write_bytes(b"replacement")
             raise OSError(errno.EIO, "chmod failed")
-        real_fchmod(fd, mode)
+        real_fchmod(fd, mode)  # pragma: lacks sticky-mkdir
 
     mocker.patch("os.fchmod", side_effect=replace_record, autospec=True)
     with pytest.raises(OSError, match="chmod failed"):

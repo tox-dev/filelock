@@ -322,6 +322,14 @@ def _enforces_file_permissions() -> bool:
         return False
 
 
+def _keeps_the_sticky_bit_on_mkdir() -> bool:
+    # POSIX leaves it to the kernel whether mkdir honors bits other than the permission bits.
+    with tempfile.TemporaryDirectory() as directory:
+        probe: Final[Path] = Path(directory, "probe")
+        probe.mkdir(0o1700)
+        return bool(probe.stat().st_mode & stat.S_ISVTX)
+
+
 @contextmanager
 def _unreadable_file() -> Generator[Path]:
     with tempfile.TemporaryDirectory() as directory:
@@ -388,6 +396,7 @@ CAPABILITIES: Final[dict[str, bool]] = {
     "prompt-signal-delivery": _runs_a_raised_signal_handler_at_once(),
     "file-mode": _supports_file_mode(),
     "file-permissions": _enforces_file_permissions(),
+    "sticky-mkdir": _keeps_the_sticky_bit_on_mkdir(),
     "prompt-finalization": _finalizes_on_last_reference(),
     "collected-finalization": _finalizes_on_collection(),
     "class-collection": _collects_classes(),
