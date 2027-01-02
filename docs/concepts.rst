@@ -935,10 +935,6 @@ that name. A contender that finds the breaker's marker dead first looks in the l
 with ``<lock>.break.<pid>.``, where ``<pid>`` names the breaker. If a process with that PID runs now, the contender
 waits. A stale start token in the marker does not prove that the break name belongs to a dead process.
 
-A lock name longer than 203 bytes leaves too little room for that suffix under the usual 255-byte limit. ``<lock>`` in
-the break and restore names is then the first 40 characters of the lock name, a hyphen and a digest of the whole name,
-which every contender derives the same way.
-
 If the operating system reused the PID after the breaker died, recovery waits until the process using that PID exits.
 Once you have confirmed that no holder or breaker is active, you can call ``break_lock()`` to clear the lock sooner.
 
@@ -947,6 +943,10 @@ its own PID, so only one contender acts on it. A record whose recoverer died the
 failed put-back left in the same process is retried on the next poll. It then exchanges back a marker whose owner is
 alive or cannot be proven dead, and removes one whose owner is dead. A poll stops looking after 64 break and restore
 names and recovers those. If more remain, the lock counts as held for that poll, and later polls work through the rest.
+
+A lock name longer than 203 bytes leaves too little room for these suffixes under the usual 255-byte limit. ``<lock>``
+in the break and restore names is then the first 40 characters of the lock name, a hyphen and a digest of the whole
+name, which every contender derives the same way.
 
 Where the filesystem refuses that exchange, the lock counts as held until ``timeout`` or ``break_lock()``. A record
 another account owns under a sticky parent stays under its break name: that account could otherwise unlink it from the
