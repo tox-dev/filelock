@@ -217,6 +217,7 @@ class Participant:
             return "lost", None
         except OSError as error:
             return "transient", error
+        # A failed scan says nothing about this holder.
         try:
             try:
                 latest = self._log.latest()
