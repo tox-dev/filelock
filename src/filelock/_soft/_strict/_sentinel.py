@@ -34,7 +34,7 @@ from filelock._filesystem import writable_by_other_accounts
 from filelock._identity import describe_host_name, host_name, owner_is_stale
 from filelock._soft import MALFORMED_LOCK_AGE_THRESHOLD, STRICT_SOFT_SENTINEL_RECORD, parse_lock_holder, parse_marker
 
-from ._claims import CLAIM_RECORD_LIMIT, PrivateRecordReclaimedError, private_public_name
+from ._claims import CLAIM_RECORD_LIMIT, PrivateRecordReclaimedError, private_public_name, private_record_stem
 from ._directories import LIMITS, filesystem_now, reclaim_private_record
 from ._publication import publish_record, raise_if_hard_links_unsupported
 from ._scan import CLAIM_READ_RETRY, open_record
@@ -166,9 +166,10 @@ def _describe_soft_marker(content: str, path: Path, *, linked: bool) -> tuple[_O
 def _reclaim_sentinel_private_records(lock_file: str, path: Path) -> None:
     directory_ref = os.fspath(path.parent), None
     now = functools.cache(functools.partial(filesystem_now, directory_ref, path.name))
+    stem = private_record_stem(path.name)
     try:
         with os.scandir(path.parent) as entries:
-            private = (entry.name for entry in entries if private_public_name(entry.name) == path.name)
+            private = (entry.name for entry in entries if private_public_name(entry.name) == stem)
             for name in itertools.islice(private, LIMITS.claims):
                 reclaim_private_record(directory_ref, name, now)
     except OSError as error:
