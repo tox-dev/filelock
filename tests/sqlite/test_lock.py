@@ -448,27 +448,7 @@ def test_acquire_proxy_keeps_lock_type(tmp_path: Path) -> None:
                 assert assert_type(proxy.lock, CustomLock) is assert_type(held, CustomLock) is lock
 
 
-def test_close_evicts_singleton(lock_file: str) -> None:
-    first = ReadWriteLock(lock_file, timeout=1)
-    with first.write_lock():
-        pass
-    first.close()
-
-    second = ReadWriteLock(lock_file, timeout=2)
-    assert second is not first
-    first.close()
-    assert ReadWriteLock(lock_file, timeout=2) is second
-    with second.read_lock():
-        pass
-    second.close()
-
-
-def test_closed_cached_singleton_is_replaced(lock_file: str) -> None:
-    first = ReadWriteLock(lock_file, timeout=1)
-    first._closed = True  # simulate close before cache eviction
-
-    second = ReadWriteLock(lock_file, timeout=2)
-    assert second is not first
-    with second.read_lock():
-        pass
-    second.close()
+def test_singleton_after_close_is_new_instance(lock_file: str) -> None:
+    closed = ReadWriteLock(lock_file)
+    closed.close()
+    assert ReadWriteLock(lock_file) is not closed

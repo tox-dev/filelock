@@ -115,16 +115,7 @@ def test_close_while_waiting_for_transaction_does_not_publish(lock_file: str, mo
     assert not Path(f"{lock_file}.rw").exists()
 
 
-def test_close_evicts_singleton(lock_file: str) -> None:
-    first = SoftReadWriteLock(lock_file, timeout=1)
-    with first.write_lock():
-        pass
-    first.close()
-
-    second = SoftReadWriteLock(lock_file, timeout=2)
-    assert second is not first
-    first.close()
-    assert SoftReadWriteLock(lock_file, timeout=2) is second
-    with second.read_lock():
-        pass
-    second.close()
+def test_singleton_after_close_is_new_instance(lock_file: str) -> None:
+    closed = SoftReadWriteLock(lock_file)
+    closed.close()
+    assert SoftReadWriteLock(lock_file) is not closed

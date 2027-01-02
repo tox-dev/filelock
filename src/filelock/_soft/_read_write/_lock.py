@@ -120,7 +120,7 @@ class _SoftRWMeta(type):
 
         normalized = path_key(canonical(lock_file))
         with cls._instances_lock:
-            if (instance := cls._instances.get(normalized)) is None:
+            if (instance := cls._instances.get(normalized)) is None or instance._closed:  # ruff:ignore[private-member-access]  # metaclass owns the cache
                 return cls._create_singleton(normalized, lock_file, create)
             if (
                 timeout_behavior(instance.timeout, any_negative=False) != timeout_behavior(timeout, any_negative=False)
@@ -175,7 +175,6 @@ class _SoftRWMeta(type):
         if os.getpid() != construction_pid:  # pragma: needs fork
             msg = "Lock construction cannot continue after fork; construct a new lock in the child"
             raise RuntimeError(msg)
-        instance._singleton_key = normalized  # ruff: ignore[private-member-access]  # metaclass owns this instance
         cls._instances[normalized] = instance
         return instance
 
@@ -200,7 +199,7 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
     :param lock_file: lock path, resolved at construction. The protocol directory is ``<lock_file>.rw``.
     :param timeout: maximum wait in seconds, or ``-1`` to wait indefinitely
     :param blocking: if ``False``, raise :class:`~filelock.Timeout` immediately on contention
-    :param is_singleton: if ``True``, reuse existing instances for the same canonical path
+    :param is_singleton: if ``True``, reuse the open instance for the same canonical path
 
     :param heartbeat_interval: seconds between heartbeat refreshes (default 30)
     :param stale_threshold: seconds a holder record may go unchanged before eviction (default three heartbeat intervals)
@@ -263,7 +262,6 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         self._locks = Locks(internal=threading.Lock(), transaction=threading.Lock())
         self._hold = None
         self._closed = False
-        self._singleton_key: str | None = None
 
         with _ALL_INSTANCES_LOCK:
             _ALL_INSTANCES[id(self)] = self
@@ -497,10 +495,8 @@ class SoftReadWriteLock(HoldLifecycle, ReadWriteBackend, ForkResettable, ForkCla
         if self._creator_pid != os.getpid():  # pragma: forked child
             return
         # An acquire already polling must observe close before publishing its hold.
-        with self._instances_lock, self._locks.internal:
+        with self._locks.internal:
             self._closed = True
-            if self._singleton_key is not None and self._instances.get(self._singleton_key) is self:
-                del self._instances[self._singleton_key]
         self.release(force=True)
 
     @override
