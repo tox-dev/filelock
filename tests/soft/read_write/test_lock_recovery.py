@@ -5,6 +5,7 @@ import subprocess  # ruff:ignore[suspicious-subprocess-import]  # the crash must
 import sys
 import textwrap
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -27,7 +28,7 @@ from .lock_helpers import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
     from contextlib import AbstractContextManager
 
     from pytest_mock import MockerFixture, MockType
@@ -238,7 +239,7 @@ def test_malformed_holder_record_is_evicted(lock_file: str) -> None:
         lock.close()
 
 
-def test_a_holder_left_empty_by_a_crash_is_swept(lock_file: str) -> None:
+def test_a_holder_left_empty_by_a_crash_is_swept(lock_file: str, sweeping_lock: SoftReadWriteLock) -> None:
     # A process that dies between creating its holder record and writing it leaves an empty file.
     script = textwrap.dedent(
         f"""
@@ -252,26 +253,26 @@ def test_a_holder_left_empty_by_a_crash_is_swept(lock_file: str) -> None:
     assert subprocess.run([sys.executable, "-c", script], check=False).returncode == 3
     (empty,) = Path(f"{lock_file}.rw", "holders").iterdir()
     assert empty.read_bytes() == b""
-    lock = make_lock(lock_file, heartbeat_interval=0.05, stale_threshold=0.2)
-    try:
-        with lock.write_lock(timeout=2):
-            wait_until(lambda: not empty.exists())
-    finally:
-        lock.close()
+    with sweeping_lock.write_lock(timeout=2):
+        wait_until(lambda: not empty.exists())
 
 
-def test_temporary_commit_files_are_swept(lock_file: str) -> None:
+@pytest.fixture
+def sweeping_lock(lock_file: str, mocker: MockerFixture) -> Generator[SoftReadWriteLock]:
+    # The abandoned file must age without a slow runner expiring the sweeper's own lease.
+    mocker.patch("filelock._soft._read_write._lock.lease_clock", autospec=True, return_value=0.0)
+    with closing(make_lock(lock_file, heartbeat_interval=0.05, stale_threshold=0.2)) as lock:
+        yield lock
+
+
+def test_temporary_commit_files_are_swept(lock_file: str, sweeping_lock: SoftReadWriteLock) -> None:
     orphan = Path(f"{lock_file}.rw", "gen", f".commit-{new_token()}")
-    lock = make_lock(lock_file, heartbeat_interval=0.05, stale_threshold=0.2)
-    try:
-        with lock.write_lock(timeout=2):
-            pass
-        orphan.write_bytes(b"left by a crash between create and link")
-        with lock.write_lock(timeout=2):
-            wait_until(lambda: not orphan.exists())
-        assert not orphan.exists()
-    finally:
-        lock.close()
+    with sweeping_lock.write_lock(timeout=2):
+        pass
+    orphan.write_bytes(b"left by a crash between create and link")
+    with sweeping_lock.write_lock(timeout=2):
+        wait_until(lambda: not orphan.exists())
+    assert not orphan.exists()
 
 
 def test_generations_are_compacted(lock_file: str, lock: SoftReadWriteLock) -> None:

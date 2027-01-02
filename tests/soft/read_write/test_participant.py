@@ -325,7 +325,7 @@ def test_blocked_contender_still_evicts_stale_readers(lock_file: str, files: OsF
     dead = make_participant(files, lock_file, "read", stale_threshold=1, clock=lambda: clock[0])
     dead.publish()
     assert dead.advance()
-    writer = make_participant(files, lock_file, "write", stale_threshold=1, clock=lambda: clock[0])
+    writer = make_participant(files, lock_file, "write", stale_threshold=1)
     writer.publish()
     assert not writer.advance()
     contender = make_participant(files, lock_file, "read", stale_threshold=1, clock=lambda: clock[0])
